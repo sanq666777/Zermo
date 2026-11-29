@@ -42,8 +42,9 @@ def _has_origin(root: Path) -> bool:
     return "origin" in result.stdout.split()
 
 
-def zero_fork_refusal(root: Path) -> str | None:
+def zero_fork_refusal(root: Path | str) -> str | None:
     """返回拒绝理由；None 表示允许更新（普通官方安装）。"""
+    root = Path(root)
     if (root / MARKER).exists():
         return REFUSAL_MARKER
     if not _has_origin(root):

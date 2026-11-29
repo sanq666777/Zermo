@@ -1947,7 +1947,13 @@ class CLICommandsMixin(CLICommandsSessionToolsMixin, CLIHandoffMixin):
         """Handle /update — exit the session and relaunch as ``hermes update``. Returns True when
         confirmed (the caller exits the app; the relaunch runs on the main thread after
         prompt_toolkit restores terminal modes), False when cancelled."""
-        from hermes_cli.config import is_managed, format_managed_message
+        from hermes_cli.config import format_managed_message, get_project_root, is_managed
+        from hermes_cli.zero_fork import zero_fork_refusal
+
+        refusal = zero_fork_refusal(get_project_root())
+        if refusal:
+            print(f"  ✗ {refusal}")
+            return False
         if is_managed():
             print(f"  ✗ {format_managed_message(_t('update.managed_action'))}")
             return False

@@ -12,13 +12,13 @@ Zero 的上游是官方 `NousResearch/hermes-agent`，这个发行版没有 `ori
 
 ## 先跑检查脚本
 
-在发行版根目录运行：
+先找到发行版根目录：它同时有 `start.bat`、`scripts\upstream-check.ps1` 和 `app\`。当前在 `app` 里就用 `..\scripts\upstream-check.ps1`，在 `data\home` 里就往上找到这个目录。然后运行：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\upstream-check.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File <发行版根>\scripts\upstream-check.ps1
 ```
 
-脚本用 `git ls-remote` 和 GitHub API 直接读官方，不添加 remote、不 fetch、不缓存、不改 `app` 工作区；报告写到 `docs\reports\YYYY-MM-DD.md`。如果它报限流，让主人在应用设置里接上自己的 GitHub 账号，或设置 `GITHUB_TOKEN` 后重跑。不要为了绕过限流去加镜像或本地副本。
+脚本用 `git ls-remote` 和 GitHub API 直接读官方，不添加 remote、不 fetch、不缓存、不改 `app` 工作区；报告写到 `<发行版根>\docs\reports\YYYY-MM-DD.md`。如果它报限流，让主人在应用设置里接上自己的 GitHub 账号，或设置 `GITHUB_TOKEN` 后重跑。不要为了绕过限流去加镜像或本地副本。
 
 报告里的“值得看”只是按提交标题粗筛，不能直接当结论。至少把标注“破坏性”“新能力”和碰 `agent`、`memory`、`desktop`、`update`、`plugin` 的提交点开官方 diff 读一遍。
 

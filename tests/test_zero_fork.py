@@ -30,3 +30,12 @@ def test_plain_install_with_origin_allows_update(tmp_path: Path, monkeypatch: py
     monkeypatch.setattr("hermes_cli.zero_fork._has_origin", lambda root: True)
 
     assert zero_fork_refusal(tmp_path) is None
+
+
+def test_default_config_disables_passive_update_checks() -> None:
+    from hermes_cli.config_defaults import DEFAULT_CONFIG
+
+    assert DEFAULT_CONFIG["updates"]["check"] is False
+    assert DEFAULT_CONFIG["plugins"]["auto_update_check_hours"] == 0
+    assert DEFAULT_CONFIG["plugins"]["auto_apply"] is False
+

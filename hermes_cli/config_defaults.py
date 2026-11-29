@@ -1668,7 +1668,8 @@ DEFAULT_CONFIG = {
         # Read-only plugin update-check cadence, hours (gateway tick; 0 disables). Applying stays
         # explicit: `hermes plugins update <name>`, or auto_apply below (catalog and tracked git
         # plugins, scan-gated by that same pipeline).
-        "auto_update_check_hours": 24,
+        # Zero 独立发行版：默认 0，不自动检查上游插件更新。
+        "auto_update_check_hours": 0,
         # Opt-in unattended apply (`hermes plugins auto-update on`, Desktop's Plugins tab): catalog +
         # tracked git plugins, same scan/consent pipeline as the manual update (never a widened pin).
         "auto_apply": False,
@@ -2291,8 +2292,9 @@ DEFAULT_CONFIG = {
     },
 
     "updates": {
-        # Passive version/banner checks only; explicit `hermes update --check` remains enabled.
-        "check": True,
+        # Zero 独立发行版：默认关闭被动更新检查，任何新配置档案都不会自动问上游。
+        # 显式 `hermes update --check` 仍可用（但 update 本身会被 .zero-fork 拒绝）。
+        "check": False,
         # Pre-update backup. quick = snapshot small critical state (pairing JSONs, cron jobs,
         # config.yaml, .env, auth.json, profile DBs) into <HERMES_HOME>/state-snapshots/, skipping
         # files >1 GiB; restore via ``/snapshot``. full = quick PLUS a ``hermes backup`` zip in

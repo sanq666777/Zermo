@@ -309,6 +309,16 @@ async def check_hermes_update(force: bool = False, profile: Optional[str] = None
     non-applyable methods) and, for git installs that are behind, commits
     [{sha, summary, author, at}] (additive; existing consumers ignore it).
     """
+    from hermes_cli.zero_fork import zero_fork_refusal
+
+    if zero_fork_refusal(_server_path("PROJECT_ROOT")):
+        return {
+            "install_method": "zero-fork",
+            "current_version": get_version_info().derived_version,
+            "behind": None, "update_available": False, "can_apply": False,
+            "update_command": "", "message": "Zero 独立发行版不检查上游更新；由 agent 检查官方仓库后报告。",
+        }
+
     if is_commit_build(_server_path("PROJECT_ROOT")):
         return {
             "install_method": "desktop-app",
