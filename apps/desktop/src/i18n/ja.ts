@@ -370,7 +370,7 @@ export const jaOverrides = {
       defaultDirectory: '既定のプロジェクトフォルダー',
       vaultCredentials: '保存済みの認証情報',
       vaultSources: 'パスワードマネージャー',
-      appUpdates: 'バージョンと更新',
+      appUpdates: 'バージョン情報',
       uninstall: 'アンインストール',
       billingOverview: '概要',
       billingPlans: 'プラン'

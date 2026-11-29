@@ -38,18 +38,16 @@ import {
 import { type RuntimeReadinessResult } from '@/lib/runtime-readiness'
 import { resolveSessionTimerSince } from '@/lib/session-timer-since'
 import { cacheHitLabel, contextBarLabel, LiveDuration, tokensPerSecondLabel, usageContextLabel } from '@/lib/statusbar'
-import { rollbackSentence } from '@/lib/update-copy'
 import { formatPercentUsed, formatResetsIn } from '@/lib/usage-percent'
 import { useStoreSelector } from '@/lib/use-session-slice'
 import { cn } from '@/lib/utils'
-import { resolveVersionStatus } from '@/lib/version-status'
 import { requestGatewayForActiveRoute } from '@/store/active-route-request'
 import type { ApprovalModeRequester } from '@/store/approval-mode'
 import { $backendTransitions, backendTransitionLabel, transitionProfileKey } from '@/store/backend-transition'
-import { $cloudOwnsUpdates } from '@/store/cloud-updates'
 import { copyFilePath, revealFile, shouldOfferLocalReveal } from '@/store/file-actions'
-import { $freeTierSignInOpen, $freeTierStatus, FREE_TIER_MODEL } from '@/store/free-tier'
+import { $freeTierStatus, FREE_TIER_MODEL } from '@/store/free-tier'
 import { openFreeTierSignIn } from '@/store/free-tier-sign-in'
+import { $onboardingSurfaces } from '@/store/onboarding-presence'
 import { $gateway } from '@/store/gateway'
 import { revealFileInTree } from '@/store/layout'
 import { $activeGatewayProfile } from '@/store/profile'
@@ -73,13 +71,7 @@ import { $focusedRuntimeId, $focusedSessionState, $sessionTiles, isSessionRemote
 import { $statusbarHiddenIds } from '@/store/statusbar-prefs'
 import { $subagentsBySession, activeSubagentCount, failedSubagentCount } from '@/store/subagents'
 import { $gatewayRestarting } from '@/store/system-actions'
-import {
-  $backendUpdateApply,
-  $backendUpdateStatus,
-  $desktopVersion,
-  openUpdateOverlayFor,
-  refreshDesktopVersion
-} from '@/store/updates'
+import { $desktopVersion, refreshDesktopVersion } from '@/store/updates'
 import type { FreeTierStatus, StatusResponse, UsageStats } from '@/types/hermes'
 
 import { CRON_ROUTE, SETTINGS_ROUTE, WEBHOOKS_ROUTE } from '../../routes'
@@ -102,30 +94,6 @@ interface StatusbarItemsOptions {
   requestGateway: <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>
   statusSnapshot: StatusResponse | null
   toggleCommandCenter: () => void
-}
-
-/** The statusbar row for one update target: the client, or the connected backend. */
-function versionItem(
-  target: 'backend' | 'client',
-  status: ReturnType<typeof resolveVersionStatus>,
-  applying: boolean,
-  toggleLabel: string,
-  hidden = false
-): StatusbarItem {
-  return {
-    className: status.hasUpdate ? 'text-primary hover:text-primary' : undefined,
-    hidden: status.unknown || hidden,
-    icon: applying ? <Loader2 className="size-3 animate-spin" /> : <Hash className="size-3" />,
-    id: `version-${target}`,
-    label: status.label,
-    // Update state is not a preference: hiding it is how a user misses that
-    // they are behind. Listed in the menu, but locked on.
-    lockedVisible: true,
-    onSelect: () => openUpdateOverlayFor(target),
-    title: status.tooltip,
-    toggleLabel,
-    variant: 'action'
-  }
 }
 
 /** The free model a trial runs on, named on the Sign in chip; null for a guest without the trial. */
@@ -202,16 +170,12 @@ export function useStatusbarItems({
   // Backend truth for the free-tier chip. Refreshed on the ambient status
   // cadence (use-status-snapshot), never polled from here.
   const freeTier = useStore($freeTierStatus)
-  // The chip is the standing invitation to sign in. It rests while a guided
-  // setup is running, so the chat the user is in has no second call to action,
-  // and comes back when the setup ends.
-  const freeTierSignInOpen = useStore($freeTierSignInOpen)
+  // The chip rests while a guided setup is running, so the chat the user is in
+  // has no second call to action, and comes back when the setup ends.
+  const onboardingSurfaces = useStore($onboardingSurfaces)
   const trialModel = freeTierTrialModel(freeTier)
-  const backendUpdateStatus = useStore($backendUpdateStatus)
-  const backendUpdateApply = useStore($backendUpdateApply)
   const desktopVersion = useStore($desktopVersion)
   const connection = useStore($connection)
-  const cloudOwnsUpdates = useStore($cloudOwnsUpdates)
 
   // The version pill is a standing readout now that the update poller is gone;
   // ask the main process once so it is not stuck on its placeholder.
@@ -448,8 +412,6 @@ export function useStatusbarItems({
       ? 'text-amber-600 hover:text-amber-600'
       : 'text-destructive hover:text-destructive'
 
-  const rollbackBody = t.settings.about.channel.rollbackBody
-
   const clientVersionItem = useMemo<StatusbarItem>(() => {
     const version = desktopVersion?.appVersion
 
@@ -465,40 +427,6 @@ export function useStatusbarItems({
       variant: 'link'
     }
   }, [desktopVersion?.appVersion])
-
-  const backendVersionItem = useMemo<StatusbarItem | null>(() => {
-    // Hermes Cloud updates its agents itself: no backend pill, as outside remote mode.
-    if (connection?.mode !== 'remote' || cloudOwnsUpdates.backend) {
-      return null
-    }
-
-    const applying = backendUpdateApply.applying || backendUpdateApply.stage === 'restart'
-
-    const status = resolveVersionStatus({
-      applying,
-      applyMessage: backendUpdateApply.message,
-      behind: backendUpdateStatus?.behind ?? 0,
-      copy,
-      remote: true,
-      restarting: backendUpdateApply.stage === 'restart',
-      rollback: rollbackSentence(backendUpdateStatus, rollbackBody),
-      target: 'backend',
-      updateAvailable: backendUpdateStatus?.updateAvailable,
-      version: statusSnapshot?.version
-    })
-
-    return { ...versionItem('backend', status, applying, copy.toggleBackendVersion), hidden: true }
-  }, [
-    cloudOwnsUpdates.backend,
-    connection?.mode,
-    statusSnapshot?.version,
-    backendUpdateStatus,
-    rollbackBody,
-    backendUpdateApply.applying,
-    backendUpdateApply.message,
-    backendUpdateApply.stage,
-    copy
-  ])
 
   const coreLeftStatusbarItems = useMemo<readonly StatusbarItem[]>(
     () => [
@@ -564,7 +492,7 @@ export function useStatusbarItems({
         ),
         // Shown while a guest identity exists (the trial, or apps without it): the
         // identity carrying the connectors, and the persistent way in to the sign-in.
-        hidden: true,
+        hidden: !(freeTier?.available || freeTier?.has_guest) || onboardingSurfaces.size > 0,
         icon: <Codicon name="account" size="0.75rem" />,
         id: 'free-tier',
         label: freeTierCopy.providerName,
@@ -673,7 +601,8 @@ export function useStatusbarItems({
       fileMenu.revealInSidebar,
       offerLocalReveal,
       trialModel,
-      freeTierSignInOpen,
+      freeTier,
+      onboardingSurfaces,
       gatewayMenuContent,
       gatewayClassName,
       gatewayHealth,
@@ -791,12 +720,10 @@ export function useStatusbarItems({
         toggleLabel: copy.toggleTerminal,
         variant: 'action'
       },
-      clientVersionItem,
-      ...(backendVersionItem ? [backendVersionItem] : [])
+      clientVersionItem
     ],
     [
       approvalModeItem,
-      backendVersionItem,
       busy,
       cacheHit,
       chatOpen,

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { DesktopUpdateStatus, DesktopVersionInfo } from '@/global'
@@ -231,7 +231,10 @@ describe('deriveUpdateStatus', () => {
     $backendUpdateStatus.set({ supported: true, error: 'backend-check-failed' })
 
     const { unmount } = render(
-      <UpdateStatusCard target="backend" version={{ appVersion: '0.19.0', bundleSwapPending: true } as DesktopVersionInfo} />
+      <UpdateStatusCard
+        target="backend"
+        version={{ appVersion: '0.19.0', bundleSwapPending: true } as DesktopVersionInfo}
+      />
     )
 
     expect(screen.getByText(en.updates.cantReach)).toBeTruthy()
@@ -261,17 +264,6 @@ describe('VersionHero bundle banners', () => {
   const version = (over: Partial<DesktopVersionInfo>): DesktopVersionInfo =>
     ({ appVersion: '0.19.0', ...over }) as DesktopVersionInfo
 
-  const stubRelaunch = () => {
-    const relaunchApp = vi.fn().mockResolvedValue(undefined)
-    const original = window.hermesDesktop
-    Object.defineProperty(window, 'hermesDesktop', {
-      configurable: true,
-      value: { ...original, openExternal: vi.fn(), relaunchApp }
-    })
-
-    return relaunchApp
-  }
-
   it('shows an R2 channel name that is not a built-in translated label', (): void => {
     render(<VersionHero version={version({ channel: 'pm-preview' })} />)
 
@@ -298,45 +290,16 @@ describe('VersionHero bundle banners', () => {
     }
   )
 
-  // FAIL-BEFORE (C19): the shared About extraction dropped the swap-pending
-  // restart affordance even though main still produces bundleSwapPending and
-  // exposes the relaunchApp IPC — users could no longer finish an applied
-  // update from the UI.
-  it('swap-pending: restart banner wired to relaunchApp, not the installer link', () => {
-    const relaunchApp = stubRelaunch()
+  // Zero 的发行版不提供应用内更新：主进程即使报出 swap/out-of-sync，
+  // About 也只显示版本，不出现黄条、重启或安装器按钮。
+  it.each([{ bundleSwapPending: true }, { bundleOutOfSync: true }, { bundleSwapPending: true, bundleOutOfSync: true }])(
+    'never renders an in-app update banner (%o)',
+    flags => {
+      render(<VersionHero version={version(flags)} />)
 
-    render(<VersionHero version={version({ bundleSwapPending: true })} />)
-
-    expect(screen.getByText(en.updates.bundleSwapPending)).toBeTruthy()
-    expect(screen.queryByText(en.updates.bundleOutOfSync)).toBeNull()
-
-    fireEvent.click(screen.getByRole('button', { name: en.updates.bundleSwapPendingAction }))
-    expect(relaunchApp).toHaveBeenCalledTimes(1)
-  })
-
-  it('out-of-sync without a pending swap: keeps the get-installer banner', () => {
-    stubRelaunch()
-
-    render(<VersionHero version={version({ bundleOutOfSync: true })} />)
-
-    expect(screen.getByText(en.updates.bundleOutOfSync)).toBeTruthy()
-    expect(screen.queryByText(en.updates.bundleSwapPending)).toBeNull()
-    expect(screen.queryByRole('button', { name: en.updates.bundleSwapPendingAction })).toBeNull()
-  })
-
-  it('a pending swap wins over the out-of-sync banner — restart, not reinstall', () => {
-    stubRelaunch()
-
-    render(<VersionHero version={version({ bundleOutOfSync: true, bundleSwapPending: true })} />)
-
-    expect(screen.getByText(en.updates.bundleSwapPending)).toBeTruthy()
-    expect(screen.queryByText(en.updates.bundleOutOfSync)).toBeNull()
-  })
-
-  it('no flags: no banner at all', () => {
-    render(<VersionHero version={version({})} />)
-
-    expect(screen.queryByText(en.updates.bundleOutOfSync)).toBeNull()
-    expect(screen.queryByText(en.updates.bundleSwapPending)).toBeNull()
-  })
+      expect(screen.queryByText(en.updates.bundleOutOfSync)).toBeNull()
+      expect(screen.queryByText(en.updates.bundleSwapPending)).toBeNull()
+      expect(screen.queryByRole('button', { name: en.updates.bundleSwapPendingAction })).toBeNull()
+    }
+  )
 })

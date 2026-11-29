@@ -745,7 +745,7 @@ export const en: Translations = {
       defaultDirectory: 'Default project folder',
       vaultCredentials: 'Saved credentials',
       vaultSources: 'Password managers',
-      appUpdates: 'Version & updates',
+      appUpdates: 'Version info',
       uninstall: 'Uninstall',
       billingOverview: 'Overview',
       billingPlans: 'Plans'
@@ -4218,7 +4218,7 @@ export const en: Translations = {
       toggleSessionTimer: 'Session timer',
       toggleTerminal: 'Terminal',
       toggleTokensPerSecond: 'Tokens per second',
-      toggleVersion: 'Version & updates',
+      toggleVersion: 'Version info',
       toggleFreeTier: 'Free tier',
       toggleWorkspace: 'Workspace',
       cacheHitRateTitle: 'Prompt cache hit rate this session — cached tokens cost less, so higher is cheaper',

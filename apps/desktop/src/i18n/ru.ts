@@ -427,7 +427,7 @@ export const ruOverrides = {
       defaultDirectory: 'Папка проекта по умолчанию',
       vaultCredentials: 'Сохранённые учётные данные',
       vaultSources: 'Менеджеры паролей',
-      appUpdates: 'Версия и обновления',
+      appUpdates: 'Сведения о версии',
       uninstall: 'Удаление',
       billingOverview: 'Обзор',
       billingPlans: 'Тарифы'

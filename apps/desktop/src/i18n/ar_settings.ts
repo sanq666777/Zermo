@@ -91,7 +91,7 @@ export const arSettings = {
       defaultDirectory: 'مجلد المشروع الافتراضي',
       vaultCredentials: 'بيانات الاعتماد المحفوظة',
       vaultSources: 'مديرو كلمات المرور',
-      appUpdates: 'الإصدار والتحديثات',
+      appUpdates: 'معلومات الإصدار',
       uninstall: 'إلغاء التثبيت',
       billingOverview: 'نظرة عامة',
       billingPlans: 'الخطط'

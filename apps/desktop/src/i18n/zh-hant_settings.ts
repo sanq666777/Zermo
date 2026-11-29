@@ -64,7 +64,7 @@ export const zhHantSettings = {
       defaultDirectory: '預設專案資料夾',
       vaultCredentials: '已儲存的憑證',
       vaultSources: '密碼管理員',
-      appUpdates: '版本與更新',
+      appUpdates: '版本資訊',
       uninstall: '解除安裝',
       billingOverview: '概覽',
       billingPlans: '方案'

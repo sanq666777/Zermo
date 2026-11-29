@@ -517,7 +517,7 @@ export const zhOverrides = {
       defaultDirectory: '默认项目文件夹',
       vaultCredentials: '已保存的凭据',
       vaultSources: '密码管理器',
-      appUpdates: '版本与更新',
+      appUpdates: '版本信息',
       uninstall: '卸载',
       billingOverview: '概览',
       billingPlans: '套餐'
@@ -4065,7 +4065,7 @@ export const zhOverrides = {
       toggleSessionTimer: '会话计时',
       toggleTerminal: '终端',
       toggleTokensPerSecond: '每秒 token 数',
-      toggleVersion: '版本与更新',
+      toggleVersion: '版本信息',
       toggleFreeTier: 'Free tier',
       toggleWorkspace: '工作区',
       cacheHitRateTitle: '本会话的提示缓存命中率 — 缓存 token 更便宜，越高越省',

@@ -247,6 +247,12 @@ def _update_refused(error: str, message: str, update_command: str) -> dict[str, 
 @router.post("/api/hermes/update")
 async def update_hermes():
     """Kick off ``hermes update`` in the background."""
+    from hermes_cli.zero_fork import zero_fork_refusal
+
+    zero_fork = zero_fork_refusal(_server_path("PROJECT_ROOT"))
+    if zero_fork:
+        return _update_refused("zero_fork", zero_fork, "")
+
     if is_commit_build(_server_path("PROJECT_ROOT")):
         return _update_refused("commit-build", COMMIT_BUILD_UPDATE_MESSAGE, "")
 

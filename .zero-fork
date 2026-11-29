@@ -1,0 +1,4 @@
+Zero 独立发行版标记。
+
+这个仓库没有 origin，不由 `hermes update` 更新，也不会自动拉取官方代码。
+上游改动由 agent 检查 NousResearch/hermes-agent 后写报告，使用者选择要加入的提交。

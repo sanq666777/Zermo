@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { group } from '@/components/pane-shell/tree/model'
 import { $layoutTree, noteActiveTreeGroup } from '@/components/pane-shell/tree/store'
-import { en } from '@/i18n/en'
 import { createClientSessionState } from '@/lib/chat-runtime'
 import type * as DesktopFs from '@/lib/desktop-fs'
 import { usageContextLabel } from '@/lib/statusbar'
@@ -26,7 +25,7 @@ import {
 import { $focusedTreePaneId as $focusedTreePaneIdMock } from '@/store/session-focus'
 import { $sessionStates, $sessionTiles } from '@/store/session-states'
 import { $statusbarVisible, setStatusbarItemVisible } from '@/store/statusbar-prefs'
-import { $desktopVersion, $updateStatus } from '@/store/updates'
+import { $desktopVersion } from '@/store/updates'
 import type { ContextBreakdown, FreeTierStatus, UsageStats } from '@/types/hermes'
 
 import { useStatusbarItems } from './use-statusbar-items'
@@ -135,11 +134,10 @@ afterEach(() => {
   $sessionStartedAt.set(null)
   $tileSessionFocusStartedAt.set(null)
   $desktopVersion.set(null)
-  $updateStatus.set(null)
 })
 
-describe('statusbar update channel vocabulary', () => {
-  it('names a stable release update without presenting its commit distance', () => {
+describe('statusbar version pill', () => {
+  it('stays a read-only version readout — no update action', () => {
     act(() => {
       $desktopVersion.set({
         appVersion: '0.21.6',
@@ -148,44 +146,14 @@ describe('statusbar update channel vocabulary', () => {
         nodeVersion: '22',
         platform: 'linux'
       })
-      $updateStatus.set({
-        behind: 4,
-        channel: 'stable',
-        latestTag: 'v0.21.7',
-        supported: true,
-        updateAvailable: true
-      })
     })
 
     const version = renderStatusbarItems().statusbarItems.find(item => item.id === 'version-client')
 
-    expect(version?.label).toBe('v0.21.6 (update)')
-    expect(version?.title).toContain('v0.21.7 is available')
-  })
-
-  it('names a stable release older than the checkout as a rollback', () => {
-    act(() => {
-      $desktopVersion.set({
-        appVersion: '0.21.7',
-        electronVersion: '37',
-        hermesRoot: '/h',
-        nodeVersion: '22',
-        platform: 'linux'
-      })
-      $updateStatus.set({
-        behind: -1,
-        channel: 'stable',
-        rollback: true,
-        sourceVersion: '0.21.7',
-        supported: true,
-        updateAvailable: true
-      })
-    })
-
-    const version = renderStatusbarItems().statusbarItems.find(item => item.id === 'version-client')
-
-    expect(version?.title).toContain(en.settings.about.channel.rollbackBody('v0.21.7'))
-    expect(version?.title).not.toContain(en.shell.statusbar.update)
+    expect(version?.label).toBe('v0.21.6')
+    expect(version?.title).toBe('Zero 0.21.6')
+    expect(version?.onSelect).toBeUndefined()
+    expect(version?.to).toBe('/settings?tab=about')
   })
 })
 

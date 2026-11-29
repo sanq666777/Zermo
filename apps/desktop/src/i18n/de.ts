@@ -748,7 +748,7 @@ export const deOverrides = {
       defaultDirectory: 'Standard-Projektordner',
       vaultCredentials: 'Gespeicherte Zugangsdaten',
       vaultSources: 'Passwortmanager',
-      appUpdates: 'Version & Updates',
+      appUpdates: 'Versionsinfo',
       uninstall: 'Deinstallieren',
       billingOverview: 'Übersicht',
       billingPlans: 'Tarife'

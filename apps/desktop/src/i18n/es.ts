@@ -751,7 +751,7 @@ export const esOverrides = {
       defaultDirectory: 'Carpeta de proyecto predeterminada',
       vaultCredentials: 'Credenciales guardadas',
       vaultSources: 'Gestores de contraseñas',
-      appUpdates: 'Versión y actualizaciones',
+      appUpdates: 'Información de versión',
       uninstall: 'Desinstalar',
       billingOverview: 'Resumen',
       billingPlans: 'Planes'

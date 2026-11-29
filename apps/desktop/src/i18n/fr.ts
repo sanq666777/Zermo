@@ -748,7 +748,7 @@ export const frOverrides = {
       defaultDirectory: 'Dossier de projet par défaut',
       vaultCredentials: 'Identifiants enregistrés',
       vaultSources: 'Gestionnaires de mots de passe',
-      appUpdates: 'Version et mises à jour',
+      appUpdates: 'Informations de version',
       uninstall: 'Désinstaller',
       billingOverview: "Vue d'ensemble",
       billingPlans: 'Forfaits'
