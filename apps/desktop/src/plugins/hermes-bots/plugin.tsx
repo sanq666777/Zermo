@@ -88,6 +88,18 @@ import { bumpBotOpenGeneration, getBotOpenGeneration, ID, setPluginCtx } from '.
 import { TeammateWaits } from './teammate-waits'
 import type { GroupChat, RosterRow } from './types'
 import { loadBotSections } from './user-sections'
+import zeroAvatar from './zero-avatar.png'
+
+// The agents tab is Zero itself: our avatar beside the name, not the stock
+// "Bots" label the upstream build used.
+function ZeroTabTitle() {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <img alt="" className="size-3.5 shrink-0 rounded-[3px] object-cover" src={zeroAvatar} />
+      <span className="truncate">Zero</span>
+    </span>
+  )
+}
 
 // ── plugin ───────────────────────────────────────────────────────────────────
 
@@ -434,7 +446,7 @@ export default {
       area: 'panes',
       // `title` is sampled at register (module import, before the locale has
       // loaded) — the tab renders `tabTitle` below so BOTS follows the locale.
-      title: translateNow('common.bots'),
+      title: 'Zero',
       // dock: explicit adoption gesture — CENTER-STACK into the sessions zone
       // so the sidebar grows a SESSIONS | BOTS tab strip instead of splitting
       // two cramped panes down the column. Center is safe now: insertAtGroup
@@ -462,8 +474,8 @@ export default {
         width: '260px',
         collapsible: true,
         hideOnly: true,
-        tabTitle: () => <LocalizedTabTitle select={t => t.common.bots} />,
-        tabTitleText: () => translateNow('common.bots'),
+        tabTitle: () => <ZeroTabTitle />,
+        tabTitleText: () => 'Zero',
         dock: {
           pane: 'sessions',
           pos: 'center',

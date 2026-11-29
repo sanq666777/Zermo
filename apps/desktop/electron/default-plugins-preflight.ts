@@ -17,7 +17,11 @@ import { spawn } from 'node:child_process'
 import { mountFreeEnv } from './relaunch-target'
 import { hiddenWindowsChildOptions, windowsShellCommand } from './windows-child-options'
 
-export const DEFAULT_PLUGINS_PREFLIGHT_TIMEOUT_SECONDS = 120
+// This build never makes the user stare at boot while PyPI/GitHub is polled
+// for the plugin catalog: the ensure gets a short head start, then the
+// gateway opens. A timeout (exit 3) keeps the ensure running in the
+// background, so a genuinely missing plugin still installs — just later.
+export const DEFAULT_PLUGINS_PREFLIGHT_TIMEOUT_SECONDS = 3
 // Pooled local dials (`dialPoolBackend`) have no pausable boot timer and are bounded by
 // SOURCE_SWITCH_DIAL_TIMEOUT_MS (135s) / RECONNECT_ATTEMPT_TIMEOUT_MS (20s): 5s + 3s grace + 1s
 // force-kill (9s ceiling) fits cleanly inside both alongside `runGatewayEnsure` (75s), while a
@@ -540,6 +544,13 @@ export interface PreflightGatewayCallOptions {
   onAfter?: () => Promise<void> | void
   timeoutSeconds?: number
   ensureOptions?: { timeoutMs?: number; label?: string; execPath?: string }
+  /**
+   * Primary boot only: run the ensure alongside the gateway start instead of
+   * in front of it. The window opens on the gateway's own readiness, and a
+   * slow catalog check can never hold the boot; any install it still owes
+   * happens in the background and is retried next launch.
+   */
+  background?: boolean
 }
 
 function throwIfPreflightAborted(signal: AbortSignal | undefined, aborted = false): void {
@@ -579,17 +590,27 @@ export function createPreflightGatewayRunner<TResult>(deps: PreflightGatewayRunn
 
       await options.onBefore?.()
 
-      const result = await preflight(spawnBackend, {
-        cwd,
-        home: deps.hermesHome,
-        parentEnv,
-        log: deps.log,
-        signal,
-        ...(options.timeoutSeconds !== undefined ? { timeoutSeconds: options.timeoutSeconds } : {})
-      })
+      const runPreflight = () =>
+        preflight(spawnBackend, {
+          cwd,
+          home: deps.hermesHome,
+          parentEnv,
+          log: deps.log,
+          signal,
+          ...(options.timeoutSeconds !== undefined ? { timeoutSeconds: options.timeoutSeconds } : {})
+        })
 
-      throwIfPreflightAborted(signal, result.aborted)
-      await options.onAfter?.()
+      if (options.background) {
+        // Never hold the window on this: the gateway starts now, the ensure
+        // runs beside it, and its own log line reports the outcome.
+        void runPreflight().catch(() => {})
+        await options.onAfter?.()
+      } else {
+        const result = await runPreflight()
+
+        throwIfPreflightAborted(signal, result.aborted)
+        await options.onAfter?.()
+      }
     }
 
     return () => {

@@ -40,7 +40,6 @@ import { $onboardingSurfaces, onboardingSurfaceActive } from '@/store/onboarding
 import type { OAuthProvider } from '@/types/hermes'
 
 import { DocsLink, FlowPanel, Status } from './flow'
-import { FreeTierSetupNotice } from './free-tier-setup-notice'
 import { DecodedLabel } from './glyph'
 import {
   FeaturedProviderRow,
@@ -406,7 +405,8 @@ export function DesktopOnboardingOverlay({
   // The free-tier intro owns the overlay while it is up: the app is already
   // configured, so there is no picker to show and no runtime gate to wait on.
   // A manual open (the user asked for the picker) outranks it.
-  const freeTierIntro = onboarding.freeTierReady && !onboarding.manual && flow.status === 'idle'
+  // This build has no hosted free tier: onboarding never opens the portal intro.
+  const freeTierIntro = false
   const ready = freeTierIntro || onboarding.manual || (enabled && onboarding.configured === false)
   const showPicker = !freeTierIntro && (flow.status === 'idle' || flow.status === 'success')
   // The final "you're in" screen drops the card chrome and floats centered on
@@ -454,7 +454,6 @@ export function DesktopOnboardingOverlay({
         ) : null}
         <div className="grid gap-3 p-5">
           {reason ? <ReasonNotice reason={reason} /> : null}
-          {ready && showPicker && !freeTierIntro && !onboarding.manual ? <FreeTierSetupNotice ctx={ctx} /> : null}
           {ready ? (
             freeTierIntro ? (
               <FreeTierReadyPanel leaving={leaving} onDismiss={dismissFreeTierIntro} />
@@ -586,18 +585,6 @@ function Header() {
 
 export const FEATURED_ID = 'nous'
 
-// Stand-in for the Nous row when the OAuth provider list could not be read
-// (it failed or came back empty, which drops the picker onto the key form).
-// Starting sign-in only needs the id; the backend's start reply decides the flow.
-const NOUS_FALLBACK: OAuthProvider = {
-  cli_command: 'hermes auth add nous',
-  docs_url: 'https://portal.nousresearch.com',
-  flow: 'device_code',
-  id: FEATURED_ID,
-  name: 'Nous Portal',
-  status: { logged_in: false }
-}
-
 const SHOW_ALL_KEY = 'hermes-onboarding-show-all-v1'
 
 const readShowAll = () => {
@@ -631,7 +618,11 @@ export function Picker({ ctx }: { ctx: OnboardingContext }) {
     setOnboardingMode('apikey')
   }
 
-  const ordered = useMemo(() => (providers ? sortProviders(providers) : []), [providers])
+  // No hosted Portal sign-in in this build: only the user's own keys/local models.
+  const ordered = useMemo(
+    () => (providers ? sortProviders(providers).filter(p => p.id !== FEATURED_ID) : []),
+    [providers]
+  )
   const hasOauth = ordered.length > 0
   const apiKeyOptions = useApiKeyCatalog(ctx.scope)
   const select = (p: OAuthProvider) => void startProviderOAuth(p, ctx)
@@ -751,7 +742,7 @@ function KeyFormStep({
   onSelect: (provider: OAuthProvider) => void
   providers: OAuthProvider[]
 }) {
-  const nous = localEndpoint ? null : (providers.find(p => p.id === FEATURED_ID) ?? NOUS_FALLBACK)
+  const nous = null
 
   return (
     <div className="grid gap-3">

@@ -404,6 +404,10 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
       return ''
     }
   },
+  // Platform sign-in for a distribution account, in its own Hermes window.
+  zeroLogin: payload => ipcRenderer.invoke('hermes:zero-login', payload),
+  // The account's own creator backend, in the same signed-in window.
+  zeroOpenAccount: payload => ipcRenderer.invoke('hermes:zero-open-account', payload),
   normalizePreviewTarget: (target, baseDir) => ipcRenderer.invoke('hermes:normalizePreviewTarget', target, baseDir),
   watchPreviewFile: url => ipcRenderer.invoke('hermes:watchPreviewFile', url),
   watchDirectory: dir => ipcRenderer.invoke('hermes:watchDirectory', dir),

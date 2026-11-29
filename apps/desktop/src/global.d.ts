@@ -405,6 +405,17 @@ declare global {
       savePastedText: (text: string) => Promise<string>
       saveClipboardImage: () => Promise<string>
       getPathForFile: (file: File) => string
+      /** Opens the platform's own sign-in page in a Hermes window and hands
+       *  the resulting cookies/localStorage to the distribution service. */
+      zeroLogin?: (payload: {
+        accountId: string
+        platform: string
+      }) => Promise<{ canceled?: boolean; cookies?: number; error?: string; origins?: number; ok: boolean }>
+      /** Opens this account's creator backend in a Hermes window. */
+      zeroOpenAccount?: (payload: { accountId: string; platform: string }) => Promise<{
+        error?: string
+        ok: boolean
+      }>
       /** Browser-hosted drag/drop stages File bytes in authenticated,
        *  profile-scoped host storage. Native shells already expose real paths. */
       stageFileForAttach?: (file: File) => Promise<string>

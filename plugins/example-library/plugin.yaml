@@ -1,0 +1,13 @@
+name: example-library
+version: 0.1.0
+description: "Zero 例子库：用真实案例和理由教，不堆规矩；按意思检索 2-3 张，按效果升降权重。"
+author: Zero
+kind: standalone
+provides_tools:
+  - example_recall
+  - example_add
+  - example_feedback
+  - example_status
+provides_hooks:
+  - pre_llm_call
+  - on_session_end

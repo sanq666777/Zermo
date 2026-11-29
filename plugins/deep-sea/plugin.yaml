@@ -1,0 +1,13 @@
+name: deep-sea
+version: 0.2.0
+description: "Zero 深海记忆：完整对话沉入可检索的深海，定期提纯、合并、淘汰；新结论顶掉旧结论，删前留档。"
+author: Zero
+kind: standalone
+provides_tools:
+  - deep_recall
+  - deep_status
+  - deep_run
+  - deep_forget
+provides_hooks:
+  - on_session_end
+  - on_session_delete

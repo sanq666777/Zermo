@@ -1,0 +1,14 @@
+name: zero-distribute
+version: 0.2.2
+description: "Hermes 原生分发：账号、应用内扫码登录与后台窗口、抖音/视频号/小红书直连发布（Hermes 自带 Chromium + Playwright），默认 dryRun，真发必须双重确认。"
+author: Zero
+kind: standalone
+provides_tools:
+  - zero_channels
+  - zero_publish
+  - zero_publish_status
+  - zero_login
+  - zero_login_status
+  - zero_logout
+  - zero_account_add
+  - zero_direct_health

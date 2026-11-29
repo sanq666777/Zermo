@@ -740,6 +740,7 @@ import {
 import { isPackagedInstallPath as isPackagedInstallPathUnderRoots } from './workspace-cwd'
 import { readWslWindowsClipboardImage } from './wsl-clipboard-image'
 import { resolvePickerDefaultPath, setActiveGatewayProfile, setWslBridgeProfileState } from './wsl-path-bridge'
+import { registerZeroLoginIpc, ZERO_LOGIN_PARTITION_PREFIX } from './zero-login-window'
 
 const IDENTITY_APP_NAME: string | null = applyDesktopIdentity(app)
 const USER_DATA_OVERRIDE: string | undefined = process.env.HERMES_DESKTOP_USER_DATA_DIR
@@ -6288,17 +6289,11 @@ function sendWindowStateChanged(nextIsFullscreen?: boolean, target = mainWindow)
 function buildApplicationMenu() {
   const template: MenuItemConstructorOptions[] = []
 
-  const checkForUpdatesItem = {
-    label: 'Check for Updates…',
-    click: () => sendOpenUpdatesRequested()
-  }
-
   if (IS_MAC) {
     template.push({
       label: APP_NAME,
       submenu: [
         { label: `About ${APP_NAME}`, click: () => showAboutPanelFresh() },
-        checkForUpdatesItem,
         { type: 'separator' },
         { role: 'services' },
         { type: 'separator' },
@@ -6414,11 +6409,6 @@ function buildApplicationMenu() {
     ]
   })
   template.push(windowMenuTemplate(IS_MAC))
-  template.push({
-    label: 'Help',
-    role: 'help',
-    submenu: [checkForUpdatesItem]
-  })
 
   return Menu.buildFromTemplate(template)
 }
@@ -11463,6 +11453,9 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false) {
 
     const connection = await ensureLocalGateway(
       await preflightGateway.prepare(setup.backend, primaryProfile, {
+        // Primary boot: the gateway is the thing the person is waiting for.
+        // The default-plugins ensure runs beside it, never in front of it.
+        background: true,
         onBefore: () => advanceBootProgress(DEFAULT_PLUGINS_BOOT_PHASE, DEFAULT_PLUGINS_BOOT_MESSAGE, 45),
         onAfter: async () => { localBackendLifecycle.assertCanStart(); backendConnectionState.assertCurrentAttempt(connectionAttempt); await advanceBootProgress('backend.starting', 'Starting Hermes gateway...', 55) }
       }),
@@ -16409,6 +16402,20 @@ ipcMain.on('hermes:devtools:disable-f12', (_event, on) => {
   } catch (error) {
     rememberLog(`[disable-f12] write failed: ${error.message}`)
   }
+})
+
+// Platform sign-in for distribution accounts: a Hermes window per account
+// (electron/zero-login-window.ts), never the user's external browser.
+registerZeroLoginIpc({
+  createWindow: options => new BrowserWindow(options),
+  getParentWindow: id => {
+    const contents = electronWebContents.fromId(id)
+
+    return contents ? BrowserWindow.fromWebContents(contents) : null
+  },
+  getSession: accountId => session.fromPartition(ZERO_LOGIN_PARTITION_PREFIX + accountId),
+  isReady: () => app.isReady(),
+  log: rememberLog
 })
 
 // Free-tier browser challenge: a hidden portal window (electron/challenge-window.ts).

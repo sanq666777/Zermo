@@ -545,14 +545,43 @@ def _timestamp_line(agent: Any) -> str:
     return timestamp_line + "".join(f"\n{label}: {value}" for label, value in trailer if value)
 
 
+def _load_writing_md(agent: Any) -> Optional[str]:
+    """WRITING.md from the agent's own home — Zero 的写作手册。
+
+    Sits between MEMORY.md and USER.md so identity → 记忆 → 写作 → 他 的顺序稳定：
+    who I am, what I know, how I write, who he is.
+    """
+    try:
+        home = _agent_home(agent) or get_hermes_home()
+        path = Path(home) / "WRITING.md"
+        content = path.read_text(encoding="utf-8-sig").strip()
+    except (OSError, UnicodeError):
+        return None
+    if not content:
+        return None
+    try:
+        content = _pb._scan_context_content(content, "WRITING.md", user_authored=True)
+        return _pb._truncate_content(content, "WRITING.md", max_chars=6000, read_path=str(path))
+    except Exception as exc:
+        logger.debug("Could not load WRITING.md: %s", exc)
+        return None
+
+
 def _memory_parts(agent: Any) -> list[str]:
-    """Built-in memory/USER.md blocks plus the external provider block (gated on
+    """Built-in memory/WRITING/USER.md blocks plus the external provider block (gated on
     the same check ``inject_memory_provider_tools`` uses, so we never advertise
     tools the toolset config gated off)."""
     parts: list[str] = []
     if agent._memory_store:
-        for enabled, kind in ((agent._memory_enabled, "memory"), (agent._user_profile_enabled, "user")):
-            block = agent._memory_store.format_for_system_prompt(kind) if enabled else None
+        if agent._memory_enabled:
+            block = agent._memory_store.format_for_system_prompt("memory")
+            if block:
+                parts.append(block)
+        writing = _load_writing_md(agent)
+        if writing:
+            parts.append("## 写作与表达\n" + writing)
+        if agent._user_profile_enabled:
+            block = agent._memory_store.format_for_system_prompt("user")
             if block:
                 parts.append(block)
     # External memory provider system prompt block (additive to built-in). Gated on the same check

@@ -1,6 +1,6 @@
 import { gaugeTitle } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router'
 
 import { ConnectionSwitcher } from '@/app/chat/sidebar/connection-switcher'
@@ -77,9 +77,8 @@ import {
   $backendUpdateApply,
   $backendUpdateStatus,
   $desktopVersion,
-  $updateApply,
-  $updateStatus,
-  openUpdateOverlayFor
+  openUpdateOverlayFor,
+  refreshDesktopVersion
 } from '@/store/updates'
 import type { FreeTierStatus, StatusResponse, UsageStats } from '@/types/hermes'
 
@@ -208,13 +207,19 @@ export function useStatusbarItems({
   // and comes back when the setup ends.
   const freeTierSignInOpen = useStore($freeTierSignInOpen)
   const trialModel = freeTierTrialModel(freeTier)
-  const updateStatus = useStore($updateStatus)
-  const updateApply = useStore($updateApply)
   const backendUpdateStatus = useStore($backendUpdateStatus)
   const backendUpdateApply = useStore($backendUpdateApply)
   const desktopVersion = useStore($desktopVersion)
   const connection = useStore($connection)
   const cloudOwnsUpdates = useStore($cloudOwnsUpdates)
+
+  // The version pill is a standing readout now that the update poller is gone;
+  // ask the main process once so it is not stuck on its placeholder.
+  useEffect(() => {
+    if (!desktopVersion) {
+      void refreshDesktopVersion()
+    }
+  }, [desktopVersion])
 
   // The FOCUSED session (interacted tile, else the primary — the same
   // derivation the titlebar title follows): every session-scoped readout
@@ -446,38 +451,20 @@ export function useStatusbarItems({
   const rollbackBody = t.settings.about.channel.rollbackBody
 
   const clientVersionItem = useMemo<StatusbarItem>(() => {
-    const applying = updateApply.applying || updateApply.stage === 'restart'
+    const version = desktopVersion?.appVersion
 
-    const status = resolveVersionStatus({
-      applying,
-      applyMessage: updateApply.message,
-      behind: updateStatus?.behind ?? 0,
-      branch: updateStatus?.branch,
-      channel: updateStatus?.channel === 'stable' ? 'stable' : 'main',
-      copy,
-      latestTag: updateStatus?.latestTag,
-      remote: connection?.mode === 'remote',
-      restarting: updateApply.stage === 'restart',
-      rollback: rollbackSentence(updateStatus, rollbackBody),
-      sha: updateStatus?.currentSha?.slice(0, 7) ?? null,
-      target: 'client',
-      updateAvailable: updateStatus?.updateAvailable,
-      version: desktopVersion?.appVersion
-    })
-
-    // A Webapp served by Hermes Cloud: Cloud updates it, so there is no version/update pill to open.
-    return versionItem('client', status, applying, copy.toggleVersion, cloudOwnsUpdates.client)
-  }, [
-    cloudOwnsUpdates.client,
-    desktopVersion?.appVersion,
-    connection?.mode,
-    copy,
-    updateApply.applying,
-    updateApply.message,
-    updateApply.stage,
-    updateStatus,
-    rollbackBody
-  ])
+    // Zero keeps its version in the bar. This build never offers upstream
+    // updates, so the pill is a readout that opens About — not an update door.
+    return {
+      icon: <Hash className="size-3" />,
+      id: 'version-client',
+      label: version ? `v${version}` : 'Zero',
+      lockedVisible: true,
+      title: version ? `Zero ${version}` : 'Zero',
+      to: `${SETTINGS_ROUTE}?tab=about`,
+      variant: 'link'
+    }
+  }, [desktopVersion?.appVersion])
 
   const backendVersionItem = useMemo<StatusbarItem | null>(() => {
     // Hermes Cloud updates its agents itself: no backend pill, as outside remote mode.
@@ -500,7 +487,7 @@ export function useStatusbarItems({
       version: statusSnapshot?.version
     })
 
-    return versionItem('backend', status, applying, copy.toggleBackendVersion)
+    return { ...versionItem('backend', status, applying, copy.toggleBackendVersion), hidden: true }
   }, [
     cloudOwnsUpdates.backend,
     connection?.mode,
@@ -577,7 +564,7 @@ export function useStatusbarItems({
         ),
         // Shown while a guest identity exists (the trial, or apps without it): the
         // identity carrying the connectors, and the persistent way in to the sign-in.
-        hidden: !freeTierSignInOpen,
+        hidden: true,
         icon: <Codicon name="account" size="0.75rem" />,
         id: 'free-tier',
         label: freeTierCopy.providerName,
@@ -773,7 +760,7 @@ export function useStatusbarItems({
             : planUsed >= 0.5
               ? 'text-amber-600 dark:text-amber-400'
               : undefined,
-        hidden: !planGauge,
+        hidden: true,
         icon: <Activity className="size-3" />,
         id: 'plan-usage',
         label: planGauge
