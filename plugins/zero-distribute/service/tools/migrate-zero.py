@@ -4,7 +4,8 @@
 写入 HERMES_HOME/distribution/{accounts.json,storage/*.json}（Playwright storageState）。
 搬完之后不需要旧 Zero 也能查到账号、保持登录。
 
-用法：python migrate-zero.py [--zero-root D:\\Zero]
+用法：python migrate-zero.py --zero-root <旧 Zero 目录> [--merge]
+（也可以先设 ZERO_ROOT 环境变量）
 """
 
 from __future__ import annotations
@@ -65,9 +66,12 @@ def to_storage_cookie(row) -> dict | None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--zero-root", default=r"D:\Zero")
+    ap.add_argument("--zero-root", default=os.environ.get("ZERO_ROOT", ""), help="旧 Zero 安装目录；默认读 ZERO_ROOT")
     ap.add_argument("--merge", action="store_true", help="保留 Hermes 已有账号，只补缺的")
     args = ap.parse_args()
+    if not args.zero_root:
+        print("请用 --zero-root 指定旧 Zero 安装目录，或设置 ZERO_ROOT。")
+        return 2
 
     zero_data = Path(args.zero_root) / "data"
     old_accounts_file = zero_data / "channels-accounts.json"
