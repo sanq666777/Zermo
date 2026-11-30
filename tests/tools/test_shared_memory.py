@@ -7,6 +7,7 @@ Run directly (no pytest in the packaged runtime):
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -168,7 +169,7 @@ def test_cross_bot_memory_is_blocked_and_shared_writes_need_the_human():
         assert denied and "越权" in denied
         denied_shared = cross_profile_denied(home / "shared" / "RULES.md",
                                              root=home, actor_home=director_home, actor="director")
-        assert denied_shared and "shared_memory" in denied_shared
+        assert denied_shared and "memory" in denied_shared
         own = cross_profile_denied(director_home / "memories" / "USER.md",
                                    root=home, actor_home=director_home, actor="director")
         assert own is None
@@ -208,7 +209,7 @@ def test_context_text_skips_quoted_headers_and_the_rule_reminder():
         memory = _zero(home).ensure()
         text = memory.context_text()
         assert "这份画像所有机器人都能读" not in text
-        assert "这份文件由 shared_memory 自动刷新" not in text
+        assert "这份文件由机器人自动刷新" not in text
         assert "共享规矩只能由主人在明确同意后" not in text
         assert "写笔记或补充画像用" in text
         # The files keep those lines for people reading them.
@@ -247,21 +248,24 @@ def test_roster_refreshes_when_a_bot_is_added():
         shutil.rmtree(home, ignore_errors=True)
 
 
-def test_tool_handler_returns_json_for_show():
+def test_memory_note_target_writes_this_bots_lane():
     home = _home()
+    previous = os.environ.get("HERMES_HOME")
+    os.environ["HERMES_HOME"] = str(home)
     try:
-        import tools.shared_memory_tool as tool
+        from tools.memory_tool import memory_tool
+        from tools.memory_tool_store import MemoryStore
 
-        memory = _zero(home)
-        original = tool.SharedMemory
-        tool.SharedMemory = lambda: memory
-        try:
-            payload = json.loads(tool.shared_memory_tool("show", section="roster"))
-        finally:
-            tool.SharedMemory = original
-        assert payload["ok"] and payload["actor"] == "default"
-        assert "`director`" in payload["roster"]
+        payload = json.loads(memory_tool(target="note", content="我把下一场交给导演。",
+                                         topic="派活", store=MemoryStore()))
+        assert payload.get("success") is True, payload
+        lane = home / "shared" / "notes" / "default.md"
+        assert lane.is_file() and "交给导演" in lane.read_text(encoding="utf-8")
     finally:
+        if previous is None:
+            os.environ.pop("HERMES_HOME", None)
+        else:
+            os.environ["HERMES_HOME"] = previous
         shutil.rmtree(home, ignore_errors=True)
 
 

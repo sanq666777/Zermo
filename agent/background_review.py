@@ -521,19 +521,19 @@ _MEMORY_ROUTING_BLOCK = (
 # Growth is a separate axis from memory: how to write, who to become, and the reusable
 # example/mistake cards. The tool writes the files; the review only supplies grounded text.
 _GROWTH_REVIEW_BLOCK = (
-    "**Writing / personality / examples** (growth_manage):\n"
-    "  • WRITING (`action='writing'`): when the user corrected tone, structure, length or "
-    "phrasing, save it as a writing mistake card — `content` is the wording that replaced it "
-    "(in their words, not a narrative), `old_text` is the wording they rejected. It lands in "
-    "examples/mistakes; WRITING.md is the person's own prose and is never appended to.\n"
-    "  • PERSONALITY (`action='personality'`): when a durable lesson about how you should "
-    "behave emerged (not a task fact), add at most ONE line. The tool refuses a second line "
-    "on the same day.\n"
-    "  • EXAMPLES (`action='example'`): when the turn produced a reusable method with a real "
-    "reason, save bucket='own'; when it produced a mistake, rejected approach, or the user "
-    "said 'that's wrong', save bucket='mistakes'. Required: scene, example (the good or wrong "
-    "move), why. Add problem/anti/alternative/switch/pitfall/result/boundary when known. Skip "
-    "one-off task narratives.\n"
+    "**Writing / personality / cards** (memory tool targets):\n"
+    "  • WRITING (`target='card'`): when the user corrected tone, structure, length or "
+    "phrasing, `content` is the wording that replaced it (in their words, not a narrative) "
+    "and `old_text` is the wording they rejected. It lands in examples/mistakes; WRITING.md "
+    "is the person's own prose and is never appended to.\n"
+    "  • PERSONALITY (`target='soul'`): when a durable lesson about how you should behave "
+    "emerged (not a task fact), add at most ONE line. The tool refuses a second line on the "
+    "same day.\n"
+    "  • EXAMPLES (`target='card'`, card={scene, problem, anti, example, why, ...}): when the "
+    "turn produced a reusable method with a real reason, save bucket='own'; when it produced a "
+    "mistake, rejected approach, or the user said 'that's wrong', save bucket='mistakes'. "
+    "Required: scene, example (the good or wrong move), why. Add problem/anti/alternative/"
+    "switch/pitfall/result/boundary when known. Skip one-off task narratives.\n"
     "Memory, examples and archive writes are silent to the user; only skill, writing and "
     "personality changes are reported back.\n\n"
 )
@@ -543,7 +543,7 @@ _MEMORY_REVIEW_PROMPT = (
     "Memory has " + _MEMORY_ROUTING_BLOCK +
     _GROWTH_REVIEW_BLOCK +
     "If something stands out, save it once, in the right store, using the memory tool with the "
-    "matching target (or growth_manage for writing, personality, examples). If nothing is worth "
+    "matching target ('memory'/'user' for facts, 'soul'/'card' for growth). If nothing is worth "
     "saving, just say 'Nothing to save.' and stop."
 )
 
@@ -789,7 +789,7 @@ def _collect_review_call_details(review_messages: list[dict]) -> tuple[set, dict
     """Map review-agent tool_call ids -> parsed call arguments for notify tools. Result JSON only
     says "Entry added"; the call arguments carry action, target and content previews. Restricting
     to notify tools keeps helper tools from surfacing as memory work just because they succeeded."""
-    notify_tools = {"memory", "skill_manage", "growth_manage"}
+    notify_tools = {"memory", "skill_manage"}
     all_tool_call_ids: set = set()
     call_details: dict = {}
     for msg in review_messages or []:
@@ -839,10 +839,8 @@ def _action_lines(data: dict, detail: dict, verbose: bool) -> list[str]:
     tool = detail.get("tool")
     # Memory and example writes are silent: the user asked to see only skill, writing and
     # personality growth. They still happen and still count in the review's own log.
-    # A memory result whose tool_call could not be matched still names its store in ``target``.
-    if tool == "memory" or (tool is None and target in {"memory", "user"}):
-        return []
-    if tool == "growth_manage":
+    # Growth now rides on the memory tool as targets soul/card, shown by ``kind``.
+    if tool == "memory" or (tool is None and target in {"memory", "user", "soul", "card", "note", "proposal"}):
         kind = data.get("kind")
         preview = _preview((detail.get("content") or data.get("preview") or "").strip(), 80)
         if kind == "writing":
@@ -1315,9 +1313,9 @@ def _review_tool_whitelist(
     # (#105921): a skill-nudge review never gets the memory tool, so an unattended fork cannot
     # act on the memory tool's "consolidate now" hint and delete entries no one reviewed.
     memory_on = review_agent._memory_enabled or review_agent._user_profile_enabled
-    # Growth (writing/personality/examples) belongs to a memory review: a skills-only
-    # nudge stays on skills, matching the official review's toolset.
-    review_toolsets = (["memory", "skills", "growth"] if memory_on and review_memory
+    # Growth (writing/personality/cards) rides on the memory tool's targets, so a memory
+    # review needs only the memory and skills toolsets; a skills-only nudge stays on skills.
+    review_toolsets = (["memory", "skills"] if memory_on and review_memory
                        else ["skills"])
     whitelist = {t["function"]["name"] for t in get_tool_definitions(enabled_toolsets=review_toolsets, quiet_mode=True)}
     # Read-only file tools: denying read_file/search_files caused a per-review denial storm that
@@ -1403,11 +1401,9 @@ def _run_review_fork(
     prompt_extra = f" Exception — these configured tools are also allowed: {extra_list}." if configured_extra_tools else ""
     # Keep the deny/prompt wording in sync with the whitelist: a memory-less review must not
     # tell the model that memory is available, or it will burn iterations on denied calls.
-    memory_phrase_deny = (", memory for notes (add only), and growth for writing/personality/examples"
-                          if "memory" in review_whitelist else
-                          ", and growth for writing/personality/examples")
-    memory_phrase_prompt = ("memory, skill and growth " if "memory" in review_whitelist
-                            else "skill and growth ")
+    memory_phrase_deny = (", memory to save facts and growth (targets soul/card)"
+                          if "memory" in review_whitelist else "")
+    memory_phrase_prompt = ("memory and skill " if "memory" in review_whitelist else "skill ")
     set_thread_tool_whitelist(
         review_whitelist,
         deny_msg_fmt=(

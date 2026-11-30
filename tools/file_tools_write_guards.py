@@ -176,7 +176,7 @@ def _check_sensitive_path(filepath: str, task_id: str = "default") -> str | None
             "The constitution and premise rules are code-owned and cannot be edited through "
             "file tools. Change the source tree and rebuild instead.")
     # Bots may only write their OWN profile. The shared layer is written through the
-    # shared_memory tool, and another bot's / the person's memory is never cross-editable.
+    # memory tool's targets, and another bot's / the person's memory is never cross-editable.
     try:
         from agent.shared_memory import cross_profile_denied
         if denied := cross_profile_denied(candidates[0]):
@@ -278,8 +278,8 @@ def _protected_instruction_reason(filepath: str, task_id: str = "default",
             return base
 
     # Shared memory and another bot's memory are always-ask: a direct file write to
-    # them must go through the human, even under --yolo. The shared_memory tool has its
-    # own narrower gates (profile_add is allowed; rules/profile rewrite ask).
+    # them must go through the human, even under --yolo. The memory tool's shared targets
+    # have their own narrower gates (profile/notes writes are allowed; rules ask).
     try:
         from agent.shared_memory import shared_protected_reason
         for candidate in (normalized, resolved):

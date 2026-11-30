@@ -20,10 +20,10 @@ _NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]{2,63}$")
 REQUEST_SECRET_SCHEMA = {
     "name": "request_secret",
     "description": (
-        "Ask the person to type a secret (password, API key, token, cookie) into the app's "
-        "secure card. Use it whenever a credential is needed but not configured — never ask "
-        "them to paste it into chat and never write the value into memory, files, or a reply. "
-        "Returns only the variable name it was stored under."
+        "Ask the person for a secret through the app's secure card. It accepts a password, "
+        "API key, token or cookie; use it whenever a credential is needed but not configured — "
+        "never ask them to paste it into chat and never write the value into memory, files, or "
+        "a reply. Returns only the variable name it was stored under."
     ),
     "parameters": {
         "type": "object",

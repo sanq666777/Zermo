@@ -76,9 +76,8 @@ DEFAULT_REFERENCE = """# 用户画像参考
 ## 画像怎么积累
 
 1. 相处中发现主人稳定的事实、偏好、禁区，直接用记忆工具记下（目标 `user`），
-   或者用 `shared_memory` 的 `profile_add` 追加一条观察；两者写的是同一份文件。
-2. 只有画像已经乱到需要重排时，才由 Zero 用 `profile_replace` 整体重写；
-   整体重写要主人明确同意。
+   每条会带上日期和记录人。
+2. 只有画像已经乱到需要重排时，才由 Zero 在主人明确同意后整体重写。
 
 ## 一份好画像包含什么
 
@@ -92,8 +91,8 @@ DEFAULT_REFERENCE = """# 用户画像参考
 
 ## 更新边界
 
-- 画像：可以靠相处累积，任何机器人都能 `profile_add`。
-- 共享规矩：只有主人能改；机器人只能 `propose`，Zero 在主人批准后 `apply`。
+- 画像：可以靠相处累积，任何机器人都能用记忆工具（目标 `user`）补充观察。
+- 共享规矩：只有主人能改；机器人可以用记忆工具（目标 `proposal`）提议，Zero 在主人批准后应用。
 - 别的机器人的记忆：不能跨权限修改；需要改就告诉主人，由主人决定。
 
 ## 模板
@@ -582,7 +581,7 @@ class SharedMemory:
             "# 机器人名册（自动生成）",
             "",
             "> 所有机器人共用。想知道谁负责什么就看这里；派活时用下面的 id。",
-            "> 这份文件由 shared_memory 自动刷新，不要手改。",
+            "> 这份文件由机器人自动刷新，不要手改。",
             "",
         ]
         for row in self.roster_rows():
@@ -633,7 +632,7 @@ class SharedMemory:
             f"画像参考：`{self.directory / REFERENCE_FILE}`（怎么读、怎么积累、模板）",
             f"当前机器人：`{self.actor}`",
             "这里是大家对接的地方：名册说明谁负责什么，笔记是彼此留的话，"
-            "主人画像和共享规矩是所有人的共识。要看最新的用 `shared_memory` 工具。",
+            "主人画像和共享规矩是所有人的共识。要看最新的用 `read_file` 读这里的文件。",
         ]
         if roster:
             parts += ["", "### 机器人名册", roster]
@@ -643,7 +642,7 @@ class SharedMemory:
             parts += ["", "### 共享规矩", rules]
         parts += [
             "",
-            "写笔记或补充画像用 `shared_memory`；不能改别的机器人的记忆。",
+            "写笔记或补充画像用 `memory`（目标 `note` / `user`）；不能改别的机器人的记忆。",
         ]
         return "\n".join(parts)
 
@@ -804,7 +803,7 @@ def _profile_within_creation_window(profile_dir: Path) -> bool:
 def cross_profile_denied(filepath: str | Path, *, root: str | Path | None = None,
                          actor_home: str | Path | None = None,
                          actor: str | None = None) -> str | None:
-    """机器人只能写自己的 profile；共享层由 shared_memory 工具专门管。"""
+    """机器人只能写自己的 profile；共享层由 memory 工具按目标专门管。"""
     base = Path(root) if root is not None else get_default_hermes_root()
     home = Path(actor_home) if actor_home is not None else get_hermes_home()
     if actor is None:
@@ -828,8 +827,8 @@ def cross_profile_denied(filepath: str | Path, *, root: str | Path | None = None
                         "要改先告诉主人；刚创建不满 10 分钟、正在建的档案可以直接写。")
         return None
     if _under(filepath, base / SHARED_DIRNAME):
-        return ("越权：不能直接写共享记忆。补画像用 shared_memory 的 profile_add，"
-                "写对接笔记用 note，提议改规矩用 propose。")
+        return ("越权：不能直接写共享记忆。补画像用 memory 的 target='user'，"
+                "写对接笔记用 target='note'，提议改规矩用 target='proposal'。")
     if _under(filepath, base) and not _under(filepath, home):
         return (f"越权：机器人 `{actor}` 只能写自己的目录 `{home}`，"
                 "不能改主人的记忆、共享规则或其他机器人的记忆。需要改就先告诉主人。")

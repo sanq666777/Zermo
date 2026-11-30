@@ -116,14 +116,20 @@ def test_mirror_skips_fork_when_gate_says_no():
     assert len(agent.spawned) == 1 and agent.spawned[0]["review_memory"] is True
 
 
+def _memory_write(**kwargs) -> dict:
+    from tools.memory_tool import memory_tool
+    from tools.memory_tool_store import MemoryStore
+
+    return json.loads(memory_tool(store=MemoryStore(), **kwargs))
+
+
 def test_writing_correction_becomes_a_mistake_card_not_a_writing_line():
     home = _home()
     _seed_files(home)
-    from tools.growth_tool import growth_tool
 
     before = (home / "WRITING.md").read_text(encoding="utf-8")
-    result = growth_tool(action="writing", content="封面只留两个字，压右下角",
-                         old_text="封面字压右下")
+    result = _memory_write(target="card", content="封面只留两个字，压右下角",
+                           old_text="封面字压右下")
     assert result["success"], result
     assert (home / "WRITING.md").read_text(encoding="utf-8") == before
 
@@ -135,8 +141,8 @@ def test_writing_correction_becomes_a_mistake_card_not_a_writing_line():
     assert "## 正例：封面只留两个字，压右下角" in text
     assert "## 为什么：" in text and "必须" not in text
 
-    repeat = growth_tool(action="writing", content="封面只留两个字，压右下角",
-                         old_text="封面字压右下")
+    repeat = _memory_write(target="card", content="封面只留两个字，压右下角",
+                           old_text="封面字压右下")
     assert repeat["success"] and repeat.get("duplicate") is True, repeat
     assert len(list((home / "examples" / "mistakes").glob("*.md"))) == 1
 
@@ -144,15 +150,14 @@ def test_writing_correction_becomes_a_mistake_card_not_a_writing_line():
 def test_personality_one_line_per_day():
     home = _home()
     _seed_files(home)
-    from tools.growth_tool import growth_tool
 
-    first = growth_tool(action="personality", content="被纠正时先接住，不急着解释")
+    first = _memory_write(target="soul", content="被纠正时先接住，不急着解释")
     assert first["success"], first
     soul = (home / "SOUL.md").read_text(encoding="utf-8")
     assert "被纠正时先接住" in soul
     assert soul.index("## 长出来的东西") < soul.index("被纠正时先接住")
 
-    second = growth_tool(action="personality", content="今天再长一条")
+    second = _memory_write(target="soul", content="今天再长一条")
     assert not second["success"] and "一天" in second["error"]
 
 
@@ -164,34 +169,31 @@ def test_personality_section_caps_at_fifteen_entries():
     text += "".join(f"- [2026-01-{index:02d}] 第{index}条成长\n" for index in range(1, 16))
     soul.write_text(text, encoding="utf-8")
 
-    from tools.growth_tool import growth_tool
-
-    blocked = growth_tool(action="personality", content="再长一条")
+    blocked = _memory_write(target="soul", content="再长一条")
     assert not blocked["success"], blocked
     assert "已满" in blocked["error"], blocked
     # Nothing was written beside the full list.
     assert "再长一条" not in soul.read_text(encoding="utf-8")
 
 
-def test_examples_and_feedback_through_growth_tool():
+def test_examples_through_the_memory_card_target():
     home = _home()
     _seed_files(home)
-    from tools.growth_tool import growth_tool
 
-    added = growth_tool(
-        action="example", bucket="mistakes", domain="short-drama", scene="短剧封面",
-        problem="点击率低", anti="四行花字堆底部，整张脸高饱和",
-        example="半张脸侧光，两个字压右下", why="信息流只认一个视觉落点")
-    assert added["success"], added
+    added = _memory_write(
+        target="card", card={"bucket": "mistakes", "domain": "short-drama", "scene": "短剧封面",
+                             "problem": "点击率低", "anti": "四行花字堆底部，整张脸高饱和",
+                             "example": "半张脸侧光，两个字压右下", "why": "信息流只认一个视觉落点"})
+    assert added["success"] and added.get("kind") == "example", added
+    cards = list((home / "examples" / "mistakes").glob("*.md"))
+    assert len(cards) == 1, cards
+    assert "半张脸侧光" in cards[0].read_text(encoding="utf-8")
 
-    recalled = growth_tool(action="examples_recall", query="封面 点击率低", limit=3)
-    assert recalled["ok"] and recalled["count"] >= 1
-    assert "半张脸侧光" in recalled["text"]
-    card = recalled["cards"][0]
-    assert card["bucket"] == "mistakes"
+    # Reads are gone from the tool surface: recall/feedback are not actions anymore.
+    from tools.memory_tool import MEMORY_SCHEMA
 
-    feedback = growth_tool(action="example_feedback", uid=card["uid"], verdict="helpful")
-    assert feedback.get("ok"), feedback
+    assert "examples_recall" not in json.dumps(MEMORY_SCHEMA, ensure_ascii=False)
+    assert "example_feedback" not in json.dumps(MEMORY_SCHEMA, ensure_ascii=False)
 
 
 def _tool_msg(tcid: str, text: str) -> dict:
@@ -215,17 +217,17 @@ def test_review_display_is_chinese_and_memory_examples_are_silent():
         # A memory result whose tool_call was not matched still names its store: silent too.
         _tool_msg("unmatched-memory", json.dumps({"success": True, "message": "Entry added",
                                                   "target": "user"})),
-        _assistant_call("w1", "growth_manage", {"action": "writing",
-                                                "content": "封面字少，一句话说清"}),
-        _tool_msg("w1", json.dumps({"success": True, "kind": "writing",
+        _assistant_call("w1", "memory", {"target": "card", "content": "封面字少，一句话说清",
+                                         "old_text": "封面字多"}),
+        _tool_msg("w1", json.dumps({"success": True, "kind": "writing", "target": "card",
                                     "preview": "封面字少，一句话说清"}, ensure_ascii=False)),
-        _assistant_call("p1", "growth_manage", {"action": "personality",
-                                                "content": "先听完再回答"}),
-        _tool_msg("p1", json.dumps({"success": True, "kind": "personality",
+        _assistant_call("p1", "memory", {"target": "soul", "content": "先听完再回答"}),
+        _tool_msg("p1", json.dumps({"success": True, "kind": "personality", "target": "soul",
                                     "preview": "先听完再回答"}, ensure_ascii=False)),
-        _assistant_call("e1", "growth_manage", {"action": "example", "scene": "封面",
-                                                "example": "两个字", "why": "落点"}),
-        _tool_msg("e1", json.dumps({"success": True, "kind": "example"}, ensure_ascii=False)),
+        _assistant_call("e1", "memory", {"target": "card",
+                                         "card": {"scene": "封面", "example": "两个字", "why": "落点"}}),
+        _tool_msg("e1", json.dumps({"success": True, "kind": "example", "target": "card"},
+                                   ensure_ascii=False)),
         _assistant_call("s1", "skill_manage", {"action": "create", "name": "douyin-publish"}),
         _tool_msg("s1", json.dumps({"success": True,
                                     "message": "Skill 'douyin-publish' created"})),
@@ -253,13 +255,16 @@ def test_review_display_is_chinese_and_memory_examples_are_silent():
 def test_registered_handler_returns_json_text():
     home = _home()
     _seed_files(home)
-    import tools.growth_tool  # noqa: F401  (registers the tool)
+    import tools.memory_tool  # noqa: F401  (registers the tool)
+    from tools.memory_tool_store import MemoryStore
     from tools.registry import registry
 
-    raw = registry.dispatch("growth_manage", {"action": "status"})
+    raw = registry.dispatch("memory", {"target": "note", "content": "进度已同步"},
+                            store=MemoryStore())
     assert isinstance(raw, str), type(raw)
     data = json.loads(raw)
-    assert data.get("ok") is True, data
+    assert data.get("success") is True, data
+    assert (home / "shared" / "notes" / "default.md").is_file()
 
 
 def _main() -> int:

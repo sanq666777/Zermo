@@ -219,9 +219,36 @@ def _background_delete_gate(store, action, operations, target="memory", content=
             "batch); 'add' is still available.", success=False)
 
 
+def _growth_write(target: str, content: str, old_text: str, card: Any, topic: str,
+                  reason: str) -> tuple[str, str]:
+    """SOUL lessons, example/mistake cards, shared notes and rules proposals."""
+    from agent import growth_memory
+
+    if target == "soul":
+        result = growth_memory.write_personality(content or "")
+    elif target == "card":
+        result = growth_memory.write_card(content or "", old_text or "",
+                                          card if isinstance(card, dict) else {})
+    else:
+        from agent.shared_memory import SharedMemory
+
+        memory = SharedMemory()
+        if target == "note":
+            result = memory.note(content or "", topic=topic or "")
+        else:
+            result = memory.propose("rules", content or "", reason=reason or "")
+    data = dict(result)
+    if "ok" in data:
+        data["success"] = bool(data.get("ok"))
+    data.setdefault("target", target)
+    outcome = "success" if data.get("success") else "failed"
+    return outcome, json.dumps(data, ensure_ascii=False)
+
+
 def memory_tool(action: str | None = None, target: str = "memory", content: str | None = None, old_text: str | None = None,
                 new_text: str | None = None, operations: Optional[list[dict[str, Any]]] = None,
-                store: Optional[MemoryStore] = None) -> str:
+                store: Optional[MemoryStore] = None, card: Any = None, topic: str = "",
+                reason: str = "") -> str:
     """Tool entry point; returns a JSON string. Single op (action + content/old_text)
     or batch (``operations``, atomic against the final budget). ``new_text``
     aliases ``content``."""
@@ -229,7 +256,8 @@ def memory_tool(action: str | None = None, target: str = "memory", content: str 
         return tool_error("Memory is not available. It may be disabled in config or this environment.", success=False)
     token = FAILURE_CLASS.set("other")
     try:
-        outcome, result = _memory_tool(action, target, content, old_text, new_text, operations, store)
+        outcome, result = _memory_tool(action, target, content, old_text, new_text, operations, store,
+                                       card=card, topic=topic, reason=reason)
         failure_class = "none" if outcome == "success" else FAILURE_CLASS.get()
     finally:
         FAILURE_CLASS.reset(token)
@@ -247,7 +275,11 @@ def _invalid(message: str) -> tuple[str, str]:
     return "rejected", tool_error(message, success=False)
 
 
-def _memory_tool(action, target, content, old_text, new_text, operations, store) -> tuple[str, str]:
+GROWTH_TARGETS = ("soul", "card", "note", "proposal")
+
+
+def _memory_tool(action, target, content, old_text, new_text, operations, store,
+                 *, card=None, topic="", reason="") -> tuple[str, str]:
     """``(outcome, result_json)``: ``rejected`` when refused or held before touching the store."""
     # A ``[测试]`` / test-home turn must not teach the seeded identity anything; reads live in
     # other tools and stay available.
@@ -258,6 +290,11 @@ def _memory_tool(action, target, content, old_text, new_text, operations, store)
     # An omitted optional string can arrive as "" (#90468): let the new_text alias fill it.
     if not content and new_text:
         content = new_text
+    target_name = (target or "").strip().lower() if isinstance(target, str) else ""
+    if target_name in GROWTH_TARGETS:
+        if operations:
+            return _invalid("'operations' only works with target 'memory' or 'user'.")
+        return _growth_write(target_name, content or "", old_text or "", card, topic, reason)
     target_error = _memory_target_error(store, target, operations)
     if target_error is not None:
         return "rejected", json.dumps(target_error)
@@ -379,27 +416,14 @@ def apply_memory_pending(payload: dict[str, Any], store: MemoryStore) -> dict[st
 MEMORY_SCHEMA = {
     "name": "memory",
     "description": (
-        "Save durable facts to persistent memory that survive across sessions. Memory is "
-        "injected into every future turn, so keep entries compact and high-signal.\n\n"
-        "HOW: make ALL your changes to one target in ONE call via an 'operations' array (each "
-        "item: {action, content?, old_text?}). The batch applies atomically and the char limit is "
-        "checked only on the FINAL result — so a single call can remove/patch stale entries "
-        "to free room AND add new ones, even when an add alone would overflow. The response "
-        "reports current/limit chars and confirms completion; one batch call finishes the "
-        "update, so don't repeat it.\n\n"
-        "WHEN: only for facts that apply to EVERY session regardless of task: who the user "
-        "is, stable environment facts, standing conventions with no task home. Anything "
-        "learned while doing a task (procedures, pitfalls, and the user's preferences and "
-        "corrections for that kind of work) belongs in the task's skill via skill_manage, "
-        "where it loads only when relevant; memory is injected into every turn and must "
-        "stay small.\n\n"
-        "IF FULL: an add is rejected with the current entries shown. Reissue as ONE batch that "
-        "removes or shortens enough stale entries and adds the new one together.\n\n"
-        "TARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your "
-        "notes (environment, conventions, tool quirks, lessons).\n\n"
-        "SKIP: trivial/obvious info, easily re-discovered facts, raw data dumps, task progress, "
-        "completed-work logs, temporary TODO state (use session_search for those). Reusable "
-        "procedures belong in a skill, not memory."
+        "Save durable facts across sessions. Memory is injected into every turn, so keep entries "
+        "compact. One call writes one target; for 'memory'/'user' an 'operations' batch applies "
+        "atomically against the final char budget. Task procedures and corrections belong in a "
+        "skill (skill_manage), not memory.\n\n"
+        "Targets: 'memory' = your notes (environment, conventions, tool quirks); 'user' = the "
+        "shared user profile (who they are, preferences, style); 'soul' = one personality lesson "
+        "in SOUL.md (one a day); 'card' = an example or mistake card; 'note' = your own shared "
+        "notes lane; 'proposal' = propose a shared-rules change for the person to approve."
     ),
     # Each field is advertised once, inside operations[]. The handler still ACCEPTS the
     # top-level single-op shape (action/content/old_text) and the new_text alias: models
@@ -409,14 +433,15 @@ MEMORY_SCHEMA = {
         "properties": {
             "target": {
                 "type": "string",
-                "enum": ["memory", "user"],
-                "description": "Which memory store: 'memory' for personal notes, 'user' for user profile."
+                "enum": ["memory", "user", "soul", "card", "note", "proposal"],
+                "description": ("Which store: 'memory' notes, 'user' shared profile, 'soul' growth, "
+                                "'card' example/mistake, 'note' shared lane, 'proposal' rules change."),
             },
             "operations": {
                 "type": "array",
                 "description": (
-                    "Changes applied atomically in one call against the final char budget; "
-                    "a single change is a one-item list."
+                    "memory/user only: changes applied atomically in one call against the final "
+                    "char budget; a single change is a one-item list."
                 ),
                 "items": {
                     "type": "object",
@@ -438,34 +463,53 @@ MEMORY_SCHEMA = {
                     "additionalProperties": False,
                 },
             },
+            "content": {
+                "type": "string",
+                "description": ("memory/user add or patch text; the soul lesson; the card's corrected "
+                                "wording or main text; the note or proposal text."),
+            },
+            "old_text": {
+                "type": "string",
+                "description": ("memory/user patch/remove: text from one entry. card: the rejected "
+                                "wording, which makes it a writing mistake card."),
+            },
+            "topic": {"type": "string", "description": "note: optional topic."},
+            "reason": {"type": "string", "description": "proposal: why the shared rule should change."},
+            "card": {
+                "type": "object",
+                "description": ("card fields: scene, problem, anti (wrong move), example (good move), "
+                                "why, alternative, switch, pitfall, result, boundary, source, license, "
+                                "domain, bucket ('own' or 'mistakes')."),
+                "additionalProperties": True,
+            },
         },
-        "required": ["target", "operations"],
+        "required": ["target"],
     },
 }
 
 
-# Schema text when only one built-in store is enabled: (target description, TARGETS replacement).
+# Schema text when only one built-in store is enabled: (target description, growth targets).
 _SINGLE_TARGET_TEXT = {
     ("memory",): ("The enabled built-in store: 'memory' for personal notes.",
-                  "TARGET: only 'memory' is enabled for personal notes (environment, conventions, "
-                  "tool quirks, lessons)."),
+                  "'memory' for personal notes (environment, conventions, tool quirks)."),
     ("user",): ("The enabled built-in store: 'user' for user profile.",
-                "TARGET: only 'user' is enabled for user profile facts (name, role, preferences, style).")}
+                "'user' for the shared user profile (name, role, preferences, style).")}
 
 
 def _build_memory_schema_overrides() -> dict[str, Any]:
     """Narrow the advertised target surface using the availability snapshot."""
     flags = _memory_surface_flags.get() or get_builtin_memory_store_flags()
     _memory_surface_flags.set(None)
-    targets = [t for t, on in zip(("memory", "user"), flags) if on]
+    builtin = tuple(t for t, on in zip(("memory", "user"), flags) if on)
+    targets = list(builtin) + list(GROWTH_TARGETS)
     parameters = copy.deepcopy(MEMORY_SCHEMA["parameters"])
     target_schema, description = parameters["properties"]["target"], MEMORY_SCHEMA["description"]
     target_schema["enum"] = targets
-    if narrowed := _SINGLE_TARGET_TEXT.get(tuple(targets)):
+    if narrowed := _SINGLE_TARGET_TEXT.get(builtin):
         target_schema["description"], replacement = narrowed
         description = description.replace(
-            "TARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your "
-            "notes (environment, conventions, tool quirks, lessons).", replacement)
+            "'memory' = your notes (environment, conventions, tool quirks); 'user' = the "
+            "shared user profile (who they are, preferences, style)", replacement)
     return {"description": description, "parameters": parameters}
 
 
@@ -477,7 +521,8 @@ registry.register(
     schema=MEMORY_SCHEMA,
     handler=lambda args, **kw: memory_tool(
         action=args.get("action", ""), target=args.get("target"), store=kw.get("store"),
-        **{k: args.get(k) for k in ("content", "old_text", "new_text", "operations")}),
+        **{k: args.get(k) for k in ("content", "old_text", "new_text", "operations", "card", "topic",
+                                    "reason")}),
     check_fn=check_memory_requirements,
     emoji="🧠",
     # Flat single-op shape from old transcripts; memory_tool words its own missing-field errors.

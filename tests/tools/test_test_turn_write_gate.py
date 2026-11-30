@@ -41,7 +41,6 @@ def test_test_turn_blocks_memory_shared_and_growth_writes():
     try:
         from agent.review_signals import bind_current_user_text
         from agent.shared_memory import SharedMemory
-        from tools.growth_tool import growth_tool
         from tools.memory_tool import memory_tool
         from tools.memory_tool_store import MemoryStore
 
@@ -62,8 +61,12 @@ def test_test_turn_blocks_memory_shared_and_growth_writes():
         lane = shared.directory / "notes" / "default.md"
         assert not lane.exists() or "测试笔记" not in lane.read_text(encoding="utf-8")
 
-        assert growth_tool("personality", content="测试性格")["reason"] == "test_mode"
-        assert growth_tool("writing", content="测试写作")["reason"] == "test_mode"
+        soul = json.loads(memory_tool(target="soul", content="测试性格", store=store))
+        assert soul.get("reason") == "test_mode", soul
+        card = json.loads(memory_tool(target="card", content="测试写作", old_text="旧写法", store=store))
+        assert card.get("reason") == "test_mode", card
+        note = json.loads(memory_tool(target="note", content="测试笔记", store=store))
+        assert note.get("reason") == "test_mode", note
 
         # An ordinary turn is unaffected: the same tools write normally.
         bind_current_user_text("记住：发布前先跑 dryRun 演练。")
@@ -83,7 +86,7 @@ def test_reads_stay_available_under_the_gate():
     previous = _enter(home)
     try:
         from agent.review_signals import bind_current_user_text
-        from tools.growth_tool import growth_tool
+        from tools.memory_tool import MEMORY_SCHEMA
         from tools.memory_tool_store import MemoryStore
 
         store = MemoryStore()
@@ -91,8 +94,8 @@ def test_reads_stay_available_under_the_gate():
         bind_current_user_text("[测试] 看看记忆")
 
         assert "nginx" in store.recall_context("服务器A")
-        result = growth_tool("examples_recall", query="封面")
-        assert result.get("reason") != "test_mode"
+        # Reads are not tool actions anymore: they go through read_file / the prompt.
+        assert "examples_recall" not in json.dumps(MEMORY_SCHEMA, ensure_ascii=False)
     finally:
         from agent.review_signals import bind_current_user_text
 

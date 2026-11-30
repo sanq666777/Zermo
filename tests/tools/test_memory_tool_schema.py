@@ -36,10 +36,11 @@ def test_memory_schema_has_no_forbidden_top_level_combinators():
 
 
 def test_each_memory_field_is_advertised_once_and_legacy_shapes_still_write(tmp_path, monkeypatch):
-    """The schema advertises one shape (target + operations[]) with no alias; the handler still
-    accepts the top-level single-op shape and the new_text alias models and transcripts send."""
+    """The schema advertises target, the memory/user batch shape and the growth fields, with no
+    alias; the handler still accepts the top-level single-op shape and new_text models send."""
     params = MEMORY_SCHEMA["parameters"]
-    assert set(params["properties"]) == {"target", "operations"}
+    assert set(params["properties"]) == {
+        "target", "operations", "content", "old_text", "topic", "reason", "card"}
     assert "new_text" not in json.dumps(params)
 
     monkeypatch.setattr("tools.memory_tool.get_memory_dir", lambda: tmp_path)
