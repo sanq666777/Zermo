@@ -312,6 +312,15 @@ def _prepend_installed_git(build_env: dict[str, str], *, explicit_env: bool) -> 
     if explicit_env and not existing:
         return
     dirs = _git_path_dirs()
+    if os.name == "nt":
+        # PortableGit's usr/bin carries coreutils executables whose names collide
+        # with the native toolchain: setuptools locates its MSVC ``link.exe`` by
+        # PATH order, and a GNU ``link.exe`` ahead of the compiler turns every
+        # source build into "/usr/bin/link: extra operand '/LTCG'". git.exe lives
+        # in the package's cmd dir, which stays, so git-sourced requirements
+        # still resolve without shadowing the linker.
+        dirs = [entry for entry in dirs
+                if not os.path.isfile(os.path.join(entry, "link.exe"))]
     if not dirs:
         return
     ordered: list[str] = []
