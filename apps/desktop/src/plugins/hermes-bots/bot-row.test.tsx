@@ -20,9 +20,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BotRow, GroupRow } from './bot-row'
+import { $botMeta } from './data'
 import { $groupChats } from './group-chat'
 import { translateBotsIn } from './i18n-test-helper'
 import type { RosterRow } from './types'
+import zeroAvatar from './zero-avatar.png'
 
 const { ensureAgent, ensureBotMetadata, notifyError, openRosterBot, requestProfile, warmAgent, warmProfile } =
   vi.hoisted(() => ({
@@ -68,6 +70,7 @@ function renderRow(bot: RosterRow) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  $botMeta.set({})
   ensureBotMetadata.mockResolvedValue({ pinned: true })
   openRosterBot.mockResolvedValue(true)
   // A save reads the bot's server namespace (profiles.list) before writing it.
@@ -78,8 +81,8 @@ beforeEach(() => {
 
 describe('group-turn presence', () => {
   it('updates only the exact member face and clears it when the room stops', () => {
-    const local: RosterRow = { name: 'default', connectionId: 'local' }
-    const remote: RosterRow = { name: 'default', connectionId: 'remote', remoteSource: true }
+    const local: RosterRow = { name: 'alpha', connectionId: 'local' }
+    const remote: RosterRow = { name: 'alpha', connectionId: 'remote', remoteSource: true }
 
     const { container } = render(
       <>
@@ -96,6 +99,47 @@ describe('group-turn presence', () => {
     expect(moods()).toEqual(['think', 'idle'])
     act(() => $groupChats.set({}))
     expect(moods()).toEqual(['idle', 'idle'])
+  })
+})
+
+describe("the default row wears Zero's avatar until it is customized", () => {
+  const row = (bot: RosterRow) => (
+    <BotRow bot={bot} onDelete={noop} onEdit={noop} onGroup={noop} onNewSection={noop} />
+  )
+
+  it('shows zero-avatar.png on an untouched default row', () => {
+    const { container } = render(row({ connectionId: 'local', name: 'default' } as RosterRow))
+
+    expect(container.querySelector('img')?.getAttribute('src')).toBe(zeroAvatar)
+    expect(container.querySelector('[data-hb-mood]')).toBeNull()
+  })
+
+  it('keeps the generated face for other bots', () => {
+    const { container } = render(row({ name: 'researcher' } as RosterRow))
+
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('[data-hb-mood]')).not.toBeNull()
+  })
+
+  it('leaves a default row the person customized alone', () => {
+    $botMeta.set({ default: { custom: true } })
+    const { container } = render(row({ connectionId: 'local', name: 'default' } as RosterRow))
+
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('[data-hb-mood]')).not.toBeNull()
+  })
+
+  it("does not put this install's Zero avatar on a remote default row", () => {
+    const bot = {
+      connectionId: 'mac-mini',
+      name: 'default',
+      remoteSource: true,
+      sourceScoped: true
+    } as RosterRow
+    const { container } = render(row(bot))
+
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('[data-hb-mood]')).not.toBeNull()
   })
 })
 

@@ -89,6 +89,7 @@ import {
   moveBotsToSection,
   moveGroupChatsToSection
 } from './user-sections'
+import zeroAvatar from './zero-avatar.png'
 
 // ── bot row ──────────────────────────────────────────────────────────────────
 
@@ -132,6 +133,9 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   const isActive = botRowOwnsWorkspace(bot, activeGroup, botChatFocused, focusedOwner, selectedRosterKey)
 
   const { shape, color, image } = botAppearance(bot.name, meta)
+  // The default profile is Zero: it shows Zero's own avatar until the person
+  // gives that row a custom look (shape/color/image tracked by meta.custom).
+  const zeroFace = isDefaultBot(bot) && !bot.remoteSource && !bot.sourceScoped && !meta?.custom
   // Keep user photos/pets. Drop the 160px SVG backfill so the math face can move.
   const photo = Boolean(image && !isBackfilledFacePng(image))
   const turnBusy = useTurnBusy()
@@ -254,14 +258,23 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
       onPointerEnter={warm}
     >
       <div className={cn('shrink-0', !sourceStatus.available && 'grayscale opacity-60')}>
-        <BotFace
-          color={avatarColor(color, bot.name)}
-          image={photo ? image : null}
-          mood={botMood}
-          name={bot.name}
-          shape={shape}
-          size={34}
-        />
+        {zeroFace ? (
+          <img
+            alt=""
+            aria-hidden
+            src={zeroAvatar}
+            style={{ width: 34, height: 34, borderRadius: '22%', objectFit: 'cover', display: 'block' }}
+          />
+        ) : (
+          <BotFace
+            color={avatarColor(color, bot.name)}
+            image={photo ? image : null}
+            mood={botMood}
+            name={bot.name}
+            shape={shape}
+            size={34}
+          />
+        )}
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
