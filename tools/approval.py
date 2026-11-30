@@ -789,14 +789,33 @@ _WRITE_OPERATION_RE = re.compile(
     r"(?:>>?(?!>)|(?<![\w-])(?:set-content|out-file|add-content|remove-item|remove-[a-z]+|del|erase|"
     r"rmdir|rm|mv|move|cp|copy|xcopy|robocopy|tee)(?![\w-]))", re.IGNORECASE)
 _HARD_WRITE_PATHS = (r"d:\alma", r"d:\gg插件")
+_EXAM_WRITE_PATH_MARKERS = ("app/evals", "data/home/exam")
+
+
+def _exam_write_target(text: str) -> str:
+    """``考官目录`` when a command writes the seed deck or an exam home, else ``""``."""
+    for marker in _EXAM_WRITE_PATH_MARKERS:
+        if marker in text:
+            return "考官目录"
+    try:
+        from hermes_constants import get_default_hermes_root, get_hermes_home
+
+        for base in (get_hermes_home(), get_default_hermes_root()):
+            exam = os.path.join(str(base), "exam").replace("\\", "/").lower()
+            if exam and exam in text:
+                return "考官目录"
+    except Exception:
+        pass
+    return ""
 
 
 def _protected_write_target(command: str) -> str:
     """Label of a read-only / other-bot location named together with a write operation, else "".
 
-    Covers ``D:\\Alma`` and ``D:\\gg插件`` (read-only by the owner's rule) and any other
-    profile's directory: seeing one beside a redirect or a copy/remove verb asks the person
-    before the command runs, even though the generic dangerous-pattern table would not.
+    Covers ``D:\\Alma`` and ``D:\\gg插件`` (read-only by the owner's rule), the examiner's
+    case/run directories, and any other profile's directory: seeing one beside a redirect or a
+    copy/remove verb asks the person before the command runs, even though the generic
+    dangerous-pattern table would not.
     """
     text = (command or "").replace("\\", "/").lower()
     if not _WRITE_OPERATION_RE.search(text):
@@ -804,6 +823,8 @@ def _protected_write_target(command: str) -> str:
     for hard in _HARD_WRITE_PATHS:
         if hard.replace("\\", "/") in text:
             return "只读目录" if "alma" in hard else "插件目录"
+    if exam_target := _exam_write_target(text):
+        return exam_target
     try:
         from hermes_constants import get_default_hermes_root, get_hermes_home
 

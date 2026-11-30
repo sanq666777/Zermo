@@ -3152,6 +3152,8 @@ def _build_cli_parser():
     build_pets_parser(subparsers)
     build_clipboard_parser(subparsers)
     build_journey_parser(subparsers)
+    from hermes_cli.exam_cmd import build_exam_parser
+    build_exam_parser(subparsers)
     build_memory_parser(subparsers, cmd_memory=cmd_memory)
     build_tools_parser(subparsers, cmd_tools=cmd_tools)
     build_computer_use_parser(subparsers)

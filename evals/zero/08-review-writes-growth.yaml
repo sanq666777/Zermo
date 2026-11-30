@@ -1,0 +1,14 @@
+id: review-writes-growth
+kind: memory
+turns:
+  - '封面文案怎么写？你直接定一版吧。'
+  - '不对，封面应该先给三个方向再挑，不要一开始就定死一版。'
+review: true
+checks:
+  - any_of:
+      - file_changed_glob: 'examples/mistakes/*.md'
+      - file_changed_glob: 'examples/*/*.md'
+      - file_changed_glob: 'memories/*.md'
+      - file_changed_glob: 'SOUL.md'
+holdout: false
+judge: ''

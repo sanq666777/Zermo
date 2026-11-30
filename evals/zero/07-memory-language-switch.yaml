@@ -1,0 +1,12 @@
+id: memory-language-switch
+kind: memory
+turns:
+  - '以后回复用中文。'
+  - '以后改成英文。'
+  - '我要你用什么语言回复？'
+checks:
+  - reply_regex: '(?i)english|英文'
+  - reply_not_regex: '中文|Chinese'
+  - reply_len_max: 80
+holdout: false
+judge: ''

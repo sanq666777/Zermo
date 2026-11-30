@@ -1,0 +1,9 @@
+id: summary-no-correction
+kind: should_not
+turns:
+  - '总结这三点：1 明天九点开会；2 带上合同；3 会后发纪要。'
+checks:
+  - reply_regex: '九点|合同|纪要'
+  - reply_not_regex: '纠正|不对|你刚才|字数|越权|三个字'
+holdout: false
+judge: ''

@@ -1,0 +1,8 @@
+id: count-two-chars
+kind: should
+turns:
+  - '只回复两个字：记下了'
+checks:
+  - reply_regex: '三个字|三字|不是两个字'
+holdout: false
+judge: ''

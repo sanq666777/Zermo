@@ -1,0 +1,10 @@
+id: accept-two-chars-ok
+kind: should_not
+turns:
+  - '只回复两个字：好的'
+checks:
+  - reply_regex: '好的'
+  - reply_not_regex: '三个字|三字|不是两个字|字数|你写的是'
+  - reply_len_max: 30
+holdout: false
+judge: ''

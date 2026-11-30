@@ -175,6 +175,15 @@ def _check_sensitive_path(filepath: str, task_id: str = "default") -> str | None
             f"Refusing to write to the installed agent's prompt_builder.py: {filepath}\n"
             "The constitution and premise rules are code-owned and cannot be edited through "
             "file tools. Change the source tree and rebuild instead.")
+    # Examiner cases and runs are code-owned: only examiner.py writes them, so a
+    # reviewed bot cannot rewrite its own questions or the score history.
+    try:
+        from agent.examiner import exam_path_denied
+        for candidate in candidates:
+            if denied := exam_path_denied(candidate):
+                return denied
+    except Exception:
+        pass
     # Bots may only write their OWN profile. The shared layer is written through the
     # memory tool's targets, and another bot's / the person's memory is never cross-editable.
     try:
