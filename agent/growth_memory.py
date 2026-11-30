@@ -10,9 +10,8 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import shutil
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
@@ -126,33 +125,10 @@ def write_personality(content: str, *, home: Path | None = None) -> dict[str, An
         return {"success": False, "error": "性格成长需要一条具体的成长（content）。"}
     if threat := _scan(content):
         return {"success": False, "error": f"内容被安全扫描拦下：{threat}"}
-    path = home / "SOUL.md"
-    if not path.exists():
-        return {"success": False, "error": "没有 SOUL.md，无法写入性格。"}
-    text = path.read_text(encoding="utf-8-sig")
-    lines = text.splitlines()
-    stamp = date.today().isoformat()
-    start, end = _section_bounds(lines, _SOUL_HEADING)
-    section = "\n".join(lines[start + 1:end]) if start >= 0 else ""
-    if re.search(rf"\[{re.escape(stamp)}\]", section):
-        return {"success": False, "error": "今天已经长过一条了；性格一天最多写一条。"}
-    # Growth is capped: past the ceiling the sleep pass distils the earliest lines into
-    # the deep sea, and SOUL is not silently rewritten to make room.
-    if start >= 0 and sum(
-            1 for line in lines[start + 1:end] if line.strip().startswith("- ")) >= _SOUL_MAX_ENTRIES:
-        return {"success": False, "error": "成长条目已满，等代谢提炼。"}
-    clean = re.sub(r"^\[?\d{4}-\d{2}-\d{2}\]?\s*", "", content).strip()
-    line = f"- [{stamp}] {clean}"
-    _backup(home, path)
-    if start < 0:
-        lines.extend(["", _SOUL_HEADING, "", line])
-    else:
-        insert = start + 1
-        while insert < end and not lines[insert].strip():
-            insert += 1
-        lines.insert(insert, line)
-    _atomic_write(path, "\n".join(lines).rstrip() + "\n")
-    return {"success": True, "kind": "personality", "preview": _clip(clean)}
+    # A soul lesson becomes a dated candidate; the daily exam decides whether it merges.
+    from agent.soul_exam import write_candidate
+
+    return write_candidate(content, home=home)
 
 
 def write_example_card(fields: dict[str, Any], *, bucket: str = "own",

@@ -280,7 +280,8 @@ def load_case(path: str | Path) -> ExamCase:
                     review=review, source=str(path))
 
 
-def load_cases(home: str | Path | None = None, only: str | None = None) -> list[ExamCase]:
+def load_cases(home: str | Path | None = None, only: str | None = None, *,
+               ids: Iterable[str] | None = None) -> list[ExamCase]:
     """Seed deck first, the person's own cases after; a custom id replaces a seed id."""
     root = _exam_root(home)
     ordered: dict[str, ExamCase] = {}
@@ -294,6 +295,15 @@ def load_cases(home: str | Path | None = None, only: str | None = None) -> list[
     cases = [case for case in ordered.values() if not wanted or case.id == wanted]
     if wanted and not cases:
         raise ExamError(f"没有这道题：{wanted}")
+    if ids is not None:
+        # A follow-up run for a handful of flagged cases; missing ids are a caller bug,
+        # not a silent pass.
+        wanted_ids = [str(case_id) for case_id in ids]
+        missing = [case_id for case_id in wanted_ids if case_id not in ordered]
+        if missing:
+            raise ExamError(f"没有这些题：{', '.join(missing)}")
+        keep = set(wanted_ids)
+        cases = [case for case in cases if case.id in keep]
     return cases
 
 
@@ -706,13 +716,13 @@ def run_attempt(case: ExamCase, source_home: Path, *, timeout: float = ATTEMPT_T
 
 def run_exam(profile: str = "default", only: str | None = None, *, repeats: int = 3,
              home: str | Path | None = None, timeout: float = ATTEMPT_TIMEOUT_SECONDS,
-             keep: bool = False,
+             keep: bool = False, case_ids: Iterable[str] | None = None,
              prepare_attempt: Optional[Callable[[Path], None]] = None) -> dict[str, Any]:
     source_root = Path(home) if home is not None else Path(os.environ.get("HERMES_HOME") or "")
     if not str(source_root) or not source_root.is_dir():
         raise ExamError("HERMES_HOME 未设置或不存在，无法找到被考的机器人档案")
     source_home = profile_home(source_root, profile)
-    cases = load_cases(None if home is None else home, only)
+    cases = load_cases(None if home is None else home, only, ids=case_ids)
     started_at = datetime.now(timezone.utc)
     run_id = started_at.astimezone().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     run_tmp = _exam_root(None if home is None else home) / "tmp" / run_id

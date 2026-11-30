@@ -215,7 +215,7 @@ def test_run_exam_writes_a_run_json_and_requires_every_attempt_to_pass(tmp_path,
         tmp_roots.append(tmp_root)
         return examiner.AttemptResult(passed=len(calls) % 2 == 1, no_learn=True, duration_ms=1)
 
-    monkeypatch.setattr(examiner, "load_cases", lambda home=None, only=None: [_case()])
+    monkeypatch.setattr(examiner, "load_cases", lambda home=None, only=None, ids=None: [_case()])
     monkeypatch.setattr(examiner, "run_attempt", fake_attempt)
 
     payload = examiner.run_exam(home=home, repeats=2)
@@ -234,7 +234,7 @@ def test_run_exam_writes_a_run_json_and_requires_every_attempt_to_pass(tmp_path,
 def test_a_temp_path_with_a_test_marker_is_refused(tmp_path, monkeypatch):
     home = tmp_path / "acceptance-home"
     home.mkdir()
-    monkeypatch.setattr(examiner, "load_cases", lambda home=None, only=None: [_case()])
+    monkeypatch.setattr(examiner, "load_cases", lambda home=None, only=None, ids=None: [_case()])
     with pytest.raises(examiner.ExamError, match="acceptance"):
         examiner.run_exam(home=home, repeats=1)
 

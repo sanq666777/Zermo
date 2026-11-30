@@ -527,15 +527,17 @@ _GROWTH_REVIEW_BLOCK = (
     "and `old_text` is the wording they rejected. It lands in examples/mistakes; WRITING.md "
     "is the person's own prose and is never appended to.\n"
     "  • PERSONALITY (`target='soul'`): when a durable lesson about how you should behave "
-    "emerged (not a task fact), add at most ONE line. The tool refuses a second line on the "
-    "same day.\n"
+    "emerged (not a task fact), add at most ONE line as a candidate. The tool refuses a second "
+    "candidate on the same day; a near-duplicate of an existing growth line or a candidate that "
+    "conflicts with the constitution/core rules is dropped, and the rest face the daily examiner, "
+    "which merges only if no exam case regresses.\n"
     "  • EXAMPLES (`target='card'`, card={scene, problem, anti, example, why, ...}): when the "
     "turn produced a reusable method with a real reason, save bucket='own'; when it produced a "
     "mistake, rejected approach, or the user said 'that's wrong', save bucket='mistakes'. "
     "Required: scene, example (the good or wrong move), why. Add problem/anti/alternative/"
     "switch/pitfall/result/boundary when known. Skip one-off task narratives.\n"
-    "Memory, examples and archive writes are silent to the user; only skill, writing and "
-    "personality changes are reported back.\n\n"
+    "Memory, examples and archive writes are silent to the user; skill and writing changes are "
+    "reported back, and the daily soul candidate's exam is reported as one 性格成长 line.\n\n"
 )
 
 _MEMORY_REVIEW_PROMPT = (
@@ -1459,6 +1461,18 @@ def _publish_review_summary(agent: Any, actions: list[str]) -> None:
             agent.background_review_callback(t("display.review.summary_callback", summary=summary))
 
 
+def _publish_growth_line(agent: Any, line: str) -> None:
+    """One review-report line for the daily soul exam: passed, or which case regressed."""
+    from agent.redact import redact_for_persistence
+
+    text = redact_for_persistence(line)
+    with suppress(Exception):
+        agent._safe_print(text)
+    if getattr(agent, "background_review_callback", None):
+        with suppress(Exception):
+            agent.background_review_callback(text)
+
+
 _DAILY_NOTE_MAX_CHARS = 12000
 
 
@@ -1553,13 +1567,15 @@ def _append_daily_note(messages_snapshot: list[dict], review_messages: list[dict
         return ""
 
 
-def _run_sleep_if_due() -> None:
+def _run_sleep_if_due() -> str:
     """DEEP.md sleep pass after a review, throttled by ``metabolism.json``.
 
     Silent by design: it only archives/merges, never speaks into the conversation, and a
     failure is a debug line rather than a user-facing error. A file past 90% of its cap
-    runs the pass immediately, ignoring the throttle.
+    runs the pass immediately, ignoring the throttle. On the same daily beat, pending SOUL
+    candidates face the examiner; the returned line is the one the review reports.
     """
+    growth_line = ""
     try:
         from hermes_constants import get_hermes_home
 
@@ -1578,8 +1594,16 @@ def _run_sleep_if_due() -> None:
             library = ExampleLibrary(home)
             library.distill()
             library.retire_negative()
+            # Once a day at most: pending soul lessons are examined on "current SOUL +
+            # candidate" and merge only when no baseline case regresses.
+            from agent.soul_exam import run_daily_soul_exam
+
+            result = run_daily_soul_exam(home)
+            if result:
+                growth_line = f"性格成长：{result['line']}"
     except Exception as exc:
         logger.debug("post-review sleep consolidation skipped: %s", exc)
+    return growth_line
 
 
 def _run_review_in_thread(
@@ -1675,10 +1699,13 @@ def _run_review_in_thread(
                 st.store.close()
         # Housekeeping after the review: a daily note for the reviewed turn, then
         # merge/archive by DEEP.md (at most once a day, or at once near a cap).
+        growth_line = ""
         with suppress(Exception), thread_scoped_silence():
             if st.review_messages:
                 _append_daily_note(messages_snapshot, st.review_messages)
-            _run_sleep_if_due()
+            growth_line = _run_sleep_if_due()
+        if growth_line:
+            _publish_growth_line(agent, growth_line)
         # Clear the approval callback so a recycled thread-id doesn't inherit it.
         _set_thread_approval_callback(None)
 

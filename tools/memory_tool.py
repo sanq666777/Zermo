@@ -422,7 +422,9 @@ MEMORY_SCHEMA = {
         "skill (skill_manage), not memory.\n\n"
         "Targets: 'memory' = your notes (environment, conventions, tool quirks); 'user' = the "
         "shared user profile (who they are, preferences, style); 'soul' = one personality lesson "
-        "in SOUL.md (one a day); 'card' = an example or mistake card; 'note' = your own shared "
+        "candidate a day (duplicates and conflicts with the constitution/core rules are dropped; "
+        "the daily examiner merges the rest into SOUL.md only if no exam case regresses); "
+        "'card' = an example or mistake card; 'note' = your own shared "
         "notes lane; 'proposal' = propose a shared-rules change for the person to approve."
     ),
     # Each field is advertised once, inside operations[]. The handler still ACCEPTS the

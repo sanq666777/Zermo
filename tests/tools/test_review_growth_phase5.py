@@ -147,21 +147,24 @@ def test_writing_correction_becomes_a_mistake_card_not_a_writing_line():
     assert len(list((home / "examples" / "mistakes").glob("*.md"))) == 1
 
 
-def test_personality_one_line_per_day():
+def test_personality_one_candidate_per_day_and_soul_waits_for_the_examiner():
     home = _home()
     _seed_files(home)
+    before = (home / "SOUL.md").read_text(encoding="utf-8")
 
     first = _memory_write(target="soul", content="被纠正时先接住，不急着解释")
-    assert first["success"], first
-    soul = (home / "SOUL.md").read_text(encoding="utf-8")
-    assert "被纠正时先接住" in soul
-    assert soul.index("## 长出来的东西") < soul.index("被纠正时先接住")
+    assert first["success"] and first["kind"] == "personality_candidate", first
+    # The lesson waits as a candidate; SOUL only changes after the daily exam passes it.
+    assert (home / "SOUL.md").read_text(encoding="utf-8") == before
+    candidates = list((home / "exam" / "candidates").glob("soul-*.md"))
+    assert len(candidates) == 1
+    assert "被纠正时先接住" in candidates[0].read_text(encoding="utf-8")
 
     second = _memory_write(target="soul", content="今天再长一条")
     assert not second["success"] and "一天" in second["error"]
 
 
-def test_personality_section_caps_at_fifteen_entries():
+def test_personality_section_caps_at_fifteen_entries_when_merging():
     home = _home()
     _seed_files(home)
     soul = home / "SOUL.md"
@@ -169,7 +172,12 @@ def test_personality_section_caps_at_fifteen_entries():
     text += "".join(f"- [2026-01-{index:02d}] 第{index}条成长\n" for index in range(1, 16))
     soul.write_text(text, encoding="utf-8")
 
-    blocked = _memory_write(target="soul", content="再长一条")
+    # A candidate may still be left; the merge is what refuses past the cap.
+    left = _memory_write(target="soul", content="再长一条")
+    assert left["success"], left
+    from agent.soul_exam import merge_lines_into_soul
+
+    blocked = merge_lines_into_soul(soul, ["- [2026-12-01] 再长一条"], home=home)
     assert not blocked["success"], blocked
     assert "已满" in blocked["error"], blocked
     # Nothing was written beside the full list.
