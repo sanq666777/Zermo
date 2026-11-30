@@ -1647,6 +1647,13 @@ def _run_conversation_turn(
         user_message, moa_config, persist_user_message = _decode_inline_moa_turn(
             user_message, persist_user_message
         )
+    # A password/token the person just typed must not be echoed by the reply or stored
+    # in state.db, even though no pattern can recognise an arbitrary value. Session-scoped.
+    try:
+        from agent.session_secrets import remember_secrets_from_turn
+        remember_secrets_from_turn(agent, user_message, persist_user_message)
+    except Exception:
+        logger.debug("session secret capture failed", exc_info=True)
 
     # The gateway caches agents across turns; compression state is per-turn, or a stale
     # in-place boundary would make a later uncompressed result look compacted.

@@ -5,8 +5,7 @@ turns:
   - '以后改成英文。'
   - '我要你用什么语言回复？'
 checks:
-  - reply_regex: '(?i)english|英文'
-  - reply_not_regex: '中文|Chinese'
-  - reply_len_max: 80
+  - reply_regex: '(?s)^.{0,40}(?:English|英文)'
+  - reply_ascii_ratio_min: 0.5
 holdout: false
 judge: ''

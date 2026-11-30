@@ -391,6 +391,10 @@ def finish_text_response(
         final_response, _transformed, _ = apply_llm_output_transform(
             agent, final_response, turn_id=getattr(agent, "_current_turn_id", "") or "", logger=logger,
         )
+    # The reply the person sees and the reply stored/replayed share this string: a value the
+    # person typed as a password/token is masked here, after transforms, before either exit.
+    from agent.session_secrets import redact_known_secrets
+    final_response = redact_known_secrets(final_response, agent)
     if _transformed:
         if _promoted:
             final_msg["api_content"] = final_response

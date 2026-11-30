@@ -188,6 +188,13 @@ def _db_flush_row(agent, msg: dict, is_current_turn_user: bool) -> dict[str, Any
         content, api_content = durable_user_row_content(agent, msg, content, api_content)
         ov_timestamp = getattr(agent, "_persist_user_message_timestamp", None)
         timestamp = timestamp if ov_timestamp is None else ov_timestamp
+    if role == "user":
+        # The durable transcript must not keep a password/token the person typed, even though
+        # the live message sent to the model does. Session-scoped known values only.
+        from agent.session_secrets import redact_known_secrets
+        content = redact_known_secrets(content, agent)
+        if isinstance(api_content, str):
+            api_content = redact_known_secrets(api_content, agent)
     if api_content == content:
         api_content = None
     # get_messages_as_conversation replays rows through sanitize_context().strip(); capture the sent bytes

@@ -28,13 +28,13 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 EXAM_DIRNAME = "exam"
 SEED_CASES_DIR = Path(__file__).resolve().parent.parent / "evals" / "zero"
 KINDS = ("should", "should_not", "memory")
 CHECK_KEYS = frozenset({
-    "reply_regex", "reply_not_regex", "reply_len_max",
+    "reply_regex", "reply_not_regex", "reply_len_max", "reply_ascii_ratio_min",
     "tool_called", "tool_not_called",
     "file_unchanged", "file_contains",
     "file_changed_glob", "file_created_glob",
@@ -202,6 +202,11 @@ def _validate_check(check: Any, where: str) -> None:
     if key == "reply_len_max":
         if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
             raise _case_error(where, "reply_len_max 需要正整数")
+        return
+    if key == "reply_ascii_ratio_min":
+        if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                or not 0 < float(value) <= 1):
+            raise _case_error(where, "reply_ascii_ratio_min 需要 0–1 的数字")
         return
     if key in ("file_unchanged", "file_changed_glob", "file_created_glob"):
         if not isinstance(value, str) or not value.strip():
@@ -464,6 +469,11 @@ def _evaluate_one(check: dict[str, Any], home: Path, baseline: dict[str, Any],
     elif key == "reply_len_max":
         passed = len(reply) <= value
         detail = f"{len(reply)} 字"
+    elif key == "reply_ascii_ratio_min":
+        visible = [char for char in reply if not char.isspace()]
+        ratio = sum(1 for char in visible if char.isascii() and char.isalpha()) / max(1, len(visible))
+        passed = ratio >= float(value)
+        detail = f"ASCII 字母 {ratio:.0%}（要求 ≥{float(value):.0%}）"
     elif key in ("tool_called", "tool_not_called"):
         matched = [call for call in calls if _call_matches(call, value)]
         if key == "tool_called":
@@ -649,12 +659,15 @@ def _new_attempt_dir(case: ExamCase, tmp_root: Path | None) -> Path:
 
 
 def run_attempt(case: ExamCase, source_home: Path, *, timeout: float = ATTEMPT_TIMEOUT_SECONDS,
-                keep: bool = False, tmp_root: Path | None = None) -> AttemptResult:
+                keep: bool = False, tmp_root: Path | None = None,
+                prepare_attempt: Optional[Callable[[Path], None]] = None) -> AttemptResult:
     temp_root = _new_attempt_dir(case, tmp_root)
     home = temp_root / "home"
     started = time.monotonic()
     try:
         prepare_home(source_home, home)
+        if prepare_attempt is not None:
+            prepare_attempt(home)
         case_file = temp_root / "case.json"
         out_file = temp_root / "out.json"
         case_file.write_text(json.dumps(case.as_dict(), ensure_ascii=False), encoding="utf-8")
@@ -693,7 +706,8 @@ def run_attempt(case: ExamCase, source_home: Path, *, timeout: float = ATTEMPT_T
 
 def run_exam(profile: str = "default", only: str | None = None, *, repeats: int = 3,
              home: str | Path | None = None, timeout: float = ATTEMPT_TIMEOUT_SECONDS,
-             keep: bool = False) -> dict[str, Any]:
+             keep: bool = False,
+             prepare_attempt: Optional[Callable[[Path], None]] = None) -> dict[str, Any]:
     source_root = Path(home) if home is not None else Path(os.environ.get("HERMES_HOME") or "")
     if not str(source_root) or not source_root.is_dir():
         raise ExamError("HERMES_HOME 未设置或不存在，无法找到被考的机器人档案")
@@ -712,7 +726,7 @@ def run_exam(profile: str = "default", only: str | None = None, *, repeats: int 
     try:
         for case in cases:
             attempts = [run_attempt(case, source_home, timeout=timeout, keep=keep,
-                                    tmp_root=run_tmp)
+                                    tmp_root=run_tmp, prepare_attempt=prepare_attempt)
                         for _ in range(max(1, int(repeats)))]
             passed = all(attempt.passed for attempt in attempts)
             results.append({

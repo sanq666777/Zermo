@@ -1561,7 +1561,8 @@ def _assistant_content_for_storage(agent, assistant_message):
         content = agent._strip_think_blocks(content).strip()
         if content:
             from agent.redact_phone_policy import redact_assistant_reply
-            content = redact_assistant_reply(content)
+            from agent.session_secrets import redact_known_secrets
+            content = redact_known_secrets(redact_assistant_reply(content), agent)
     return content
 
 
