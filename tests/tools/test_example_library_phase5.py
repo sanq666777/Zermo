@@ -255,6 +255,14 @@ def test_explicit_example_request_injects_core_recall():
             # No explicit ask: stay quiet instead of flooding the turn.
             assert _example_recall_text("直接帮我把这条文案写完") == ""
             assert _example_recall_text("例子") == ""
+            # Narrowed trigger words: "参考 / 上次 / 类似" no longer count, the explicit
+            # ask still does.
+            from agent.turn_context import _EXAMPLE_REQUEST_WORDS
+
+            for quiet in ("参考一下这个方案", "上次那个方案", "类似的做法", "以前是这么干的"):
+                assert not any(word in quiet for word in _EXAMPLE_REQUEST_WORDS), quiet
+            for ask in ("有没有类似的案例", "以前是怎么做的", "给我看个例子"):
+                assert any(word in ask for word in _EXAMPLE_REQUEST_WORDS), ask
         finally:
             hermes_constants.get_hermes_home = original
     finally:

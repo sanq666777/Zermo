@@ -8,6 +8,7 @@ Covers the two behaviors this change adds:
 
 Pure-function / config-driven; no live model calls.
 """
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -131,6 +132,45 @@ def test_digest_collapses_old_keeps_tail_verbatim():
     # Recent tail preserved verbatim.
     assert out[-1] == msgs[-1]
     assert len(out) == 11  # 1 digest + 10 tail
+
+
+def test_short_snapshot_replays_whole_for_cache_warmth():
+    msgs = []
+    for i in range(6):
+        msgs.append(_msg("user", f"u{i} " + "x" * 500))
+        msgs.append(_msg("assistant", f"a{i} " + "y" * 500))
+    agent = SimpleNamespace(_last_review_upto=0)
+    assert br._review_history(agent, msgs, routed=False) == msgs
+
+
+def test_long_snapshot_digests_only_after_the_last_review():
+    msgs = []
+    for i in range(120):
+        msgs.append(_msg("user", f"OLD{i} " + "x" * 900))
+        msgs.append(_msg("assistant", f"ans{i} " + "y" * 900))
+    agent = SimpleNamespace(_last_review_upto=120)
+
+    out = br._review_history(agent, msgs, routed=False)
+
+    assert len(out) < len(msgs)
+    assert out[0]["role"] == "user"
+    digest = out[0]["content"]
+    assert "OLD0 " not in digest and "OLD59 " not in digest  # reviewed already
+    assert "OLD60 " in digest and "OLD100 " in digest  # written after the last review
+    assert out[-1] == msgs[-1]
+
+
+def test_digest_keeps_long_tool_results_by_head_and_tail():
+    msgs = []
+    for i in range(40):
+        msgs.append(_msg("user", f"u{i}"))
+        msgs.append(_msg("assistant", "", tool_calls=[
+            {"function": {"name": "terminal", "arguments": "{}"}}]))
+        msgs.append({"role": "tool", "content": "HEAD" + "w" * 3000 + "TAIL_ERROR"})
+    out = br._digest_history(msgs, tail=2)
+    digest = out[0]["content"]
+    assert "HEAD" in digest and "TAIL_ERROR" in digest
+    assert "w" * 1000 not in digest
 
 
 def test_digest_does_not_open_tail_on_a_tool_message():

@@ -168,6 +168,12 @@ def _read(path: Path, limit: int = 0, *, tail: bool = False) -> str:
     return text
 
 
+def _without_quoted_lines(text: str) -> str:
+    """Drop ``>`` explanation lines (template/roster headers) from a block headed for the prompt."""
+    return "\n".join(line for line in (text or "").splitlines()
+                     if not line.lstrip().startswith(">"))
+
+
 def _write_atomic(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
@@ -335,6 +341,10 @@ class SharedMemory:
 
     def profile_add(self, text: str, *, kind: str = "观察") -> dict[str, Any]:
         """任何机器人补一条对主人的观察；这是画像随相处积累的正常路径。"""
+        from agent.review_signals import writes_blocked
+
+        if writes_blocked():
+            return {"ok": False, "error": "测试模式，不写入长期记忆", "reason": "test_mode"}
         entry = _one_line(text, MAX_PROFILE_ADD)
         if len(entry) < 2:
             return {"ok": False, "error": "要写一条具体的观察。"}
@@ -384,6 +394,10 @@ class SharedMemory:
 
     def note(self, text: str, *, topic: str = "") -> dict[str, Any]:
         """写自己的对接笔记；所有机器人都能读，别人不能替你写。"""
+        from agent.review_signals import writes_blocked
+
+        if writes_blocked():
+            return {"ok": False, "error": "测试模式，不写入长期记忆", "reason": "test_mode"}
         body = (text or "").strip()
         if len(body) < 2:
             return {"ok": False, "error": "笔记内容不能为空。"}
@@ -575,8 +589,10 @@ class SharedMemory:
     def context_text(self) -> str:
         """进系统提示词的共享块：画像 + 名册 + 最近笔记 + 规矩。"""
         self.ensure()
-        user = _read(self.path(USER_FILE), limit=1600, tail=True).strip()
-        roster = _read(self.path(ROSTER_FILE), limit=1600).strip()
+        # The template/roster quote blocks stay in the files for people reading them; the
+        # prompt gets only the content lines, not those ">" explanations.
+        user = _without_quoted_lines(_read(self.path(USER_FILE), limit=1600, tail=True)).strip()
+        roster = _without_quoted_lines(_read(self.path(ROSTER_FILE), limit=1600)).strip()
         notes = self.notes_text(limit_each=900, limit_total=1100).strip()
         rules = _read(self.path(RULES_FILE), limit=900).strip()
         parts = [
@@ -597,8 +613,7 @@ class SharedMemory:
             parts += ["", "### 共享规矩", rules]
         parts += [
             "",
-            "写笔记或补充画像用 `shared_memory`；共享规矩只能由主人在明确同意后让 Zero 改；"
-            "不能改别的机器人的记忆。",
+            "写笔记或补充画像用 `shared_memory`；不能改别的机器人的记忆。",
         ]
         return "\n".join(parts)
 

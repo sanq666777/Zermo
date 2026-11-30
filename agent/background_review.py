@@ -407,11 +407,19 @@ def _msg_text(m: dict) -> str:
     return c.strip() if isinstance(c, str) else ""
 
 
-def _digest_history(messages_snapshot: list[dict], tail: int = 24) -> list[dict]:
-    """Compact replay for the routed (different-model) path only: keep the recent ``tail``
-    messages verbatim (extended so the kept run never starts on a tool result) and collapse older
-    turns into one synthetic user-role digest, preserving role alternation."""
+_REVIEW_REPLAY_TOKEN_LIMIT = 40_000
+_DIGEST_TOOL_KEEP = 300
+
+
+def _digest_history(messages_snapshot: list[dict], tail: int = 24, since: int = 0) -> list[dict]:
+    """Compact replay: keep the recent ``tail`` messages verbatim (extended so the kept run
+    never starts on a tool result) and collapse older turns into one synthetic user-role
+    digest, preserving role alternation. ``since`` drops messages a previous review already
+    covered — the digest only carries what happened after ``agent._last_review_upto``. Tool
+    results in the digest keep their head and tail, so an error at the end survives."""
     msgs = list(messages_snapshot or [])
+    start = max(0, min(int(since or 0), len(msgs)))
+    msgs = msgs[start:]
     while len(msgs) > tail:
         keep = msgs[-tail:]
         if not (isinstance(keep[0], dict) and keep[0].get("role") == "tool"):
@@ -426,6 +434,10 @@ def _digest_history(messages_snapshot: list[dict], tail: int = 24) -> list[dict]
         role, text = m.get("role"), _msg_text(m).replace("\n", " ")
         if role == "user" and text:
             lines.append(f"USER: {text[:300]}")
+        elif role == "tool" and text:
+            if len(text) > 800:
+                text = f"{text[:_DIGEST_TOOL_KEEP]} … {text[-_DIGEST_TOOL_KEEP:]}"
+            lines.append(f"TOOL: {text}")
         elif role == "assistant":
             if m.get("tool_calls"):
                 names = [(tc.get("function") or {}).get("name", "?") for tc in m["tool_calls"] if isinstance(tc, dict)]
@@ -438,6 +450,24 @@ def _digest_history(messages_snapshot: list[dict], tail: int = 24) -> list[dict]
         "follow verbatim below.]\n" + "\n".join(lines)
     )
     return [{"role": "user", "content": digest}] + keep
+
+
+def _estimate_review_input_tokens(messages_snapshot: list[dict]) -> int:
+    try:
+        from agent.model_metadata import estimate_messages_tokens_rough
+
+        return int(estimate_messages_tokens_rough(list(messages_snapshot or [])))
+    except Exception:
+        return sum(len(_msg_text(m)) for m in messages_snapshot or [] if isinstance(m, dict)) // 3
+
+
+def _review_history(agent: Any, messages_snapshot: list[dict], routed: bool) -> list[dict]:
+    """Replay budget for one review: a short session replays whole (warm prefix cache is the
+    cheapest read), a long one (over 40k estimated tokens) digests and carries only the
+    messages written after ``agent._last_review_upto``."""
+    if not routed and _estimate_review_input_tokens(messages_snapshot) <= _REVIEW_REPLAY_TOKEN_LIMIT:
+        return messages_snapshot
+    return _digest_history(messages_snapshot, since=getattr(agent, "_last_review_upto", 0) or 0)
 
 
 # Review prompts. AIAgent exposes them as class attributes (``_MEMORY_REVIEW_PROMPT`` etc.) so
@@ -1370,15 +1400,17 @@ def _run_review_fork(
         _reset_background_review_read_marks()
     try:
         if review_run is None or review_run.begin_request(st.review_agent):
-            # Routed -> digest (cache cold anyway); same model -> full snapshot (warm cache reads).
+            # Routed -> digest (cache cold anyway); same model -> full snapshot while the
+            # session is short (warm cache reads), digest once it passes the replay budget.
             st.review_agent.run_conversation(
                 user_message=(
                     prompt + "\n\nYou can only call " + memory_phrase_prompt +
                     "management tools. Other tools will be denied "
                     "at runtime — do not attempt them." + prompt_extra
                 ),
-                conversation_history=_digest_history(messages_snapshot) if _routed else messages_snapshot,
+                conversation_history=_review_history(agent, messages_snapshot, _routed),
             )
+            agent._last_review_upto = len(messages_snapshot)
     finally:
         clear_thread_tool_whitelist()
         # Attribute usage to the PARENT session. Snapshot BEFORE unregister/close so counters
@@ -1502,22 +1534,22 @@ def _run_sleep_if_due() -> None:
     """
     try:
         from hermes_constants import get_hermes_home
-        from tools.memory_tool_store import MemoryStore
 
         from agent.memory_metabolism import MemoryMetabolism
 
         home = get_hermes_home()
         engine = MemoryMetabolism(home)
-        with MemoryStore._file_lock(engine.state_path):
-            if engine.over_high_water() or engine.due():
-                engine.run(locked=True)
-                # Same daily pass: merge near-duplicate example/mistake cards the reviews
-                # wrote, and sink cards that keep getting corrected.
-                from agent.example_library import ExampleLibrary
+        if engine.over_high_water() or engine.due():
+            # The pass itself locks MEMORY.md/USER.md (the files the memory tool writes);
+            # metabolism.json stays for the throttle check and the state write.
+            engine.run()
+            # Same daily pass: merge near-duplicate example/mistake cards the reviews
+            # wrote, and sink cards that keep getting corrected.
+            from agent.example_library import ExampleLibrary
 
-                library = ExampleLibrary(home)
-                library.distill()
-                library.retire_negative()
+            library = ExampleLibrary(home)
+            library.distill()
+            library.retire_negative()
     except Exception as exc:
         logger.debug("post-review sleep consolidation skipped: %s", exc)
 

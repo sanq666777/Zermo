@@ -7,6 +7,7 @@ Run directly (no pytest in the packaged runtime):
 from __future__ import annotations
 
 import gzip
+import os
 import shutil
 import tempfile
 from datetime import date
@@ -168,6 +169,54 @@ def test_rules_parsed_from_deep_and_throttle():
         assert engine.due(min_hours=20) is False
         assert (home / "memories" / "metabolism.json").exists()
     finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def test_the_pass_holds_the_same_locks_the_memory_tool_writes_through():
+    """A write started while the pass is planning must wait, then land on top of the
+    rewritten file instead of being overwritten by it."""
+    import threading
+
+    home = _home()
+    previous = os.environ.get("HERMES_HOME")
+    os.environ["HERMES_HOME"] = str(home)
+    try:
+        _write(home, "发布账号：小红书主号 A")
+        from agent.memory_metabolism import MemoryMetabolism
+        from tools.memory_tool_store import MemoryStore
+
+        engine = MemoryMetabolism(home)
+        entered, release = threading.Event(), threading.Event()
+        original_plan = engine._plan_target
+
+        def slow_plan(target, **kwargs):
+            entered.set()
+            release.wait(5)
+            return original_plan(target, **kwargs)
+
+        engine._plan_target = slow_plan
+        worker = threading.Thread(target=engine.run)
+        worker.start()
+        assert entered.wait(5), "metabolism never started planning"
+
+        done = threading.Event()
+
+        def write_during_pass():
+            MemoryStore().add("memory", "代谢期间写入的新条目 QX-9")
+            done.set()
+
+        threading.Thread(target=write_during_pass, daemon=True).start()
+        assert not done.wait(0.4), "the write slipped in while the pass held the files"
+        release.set()
+        worker.join(10)
+        assert not worker.is_alive()
+        assert done.wait(10), "the write never landed after the pass"
+        assert any("QX-9" in entry for entry in _read(home)), _read(home)
+    finally:
+        if previous is None:
+            os.environ.pop("HERMES_HOME", None)
+        else:
+            os.environ["HERMES_HOME"] = previous
         shutil.rmtree(home, ignore_errors=True)
 
 

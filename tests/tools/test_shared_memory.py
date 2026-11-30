@@ -211,6 +211,22 @@ def test_context_text_has_profile_roster_notes_rules_and_is_bounded():
         shutil.rmtree(home, ignore_errors=True)
 
 
+def test_context_text_skips_quoted_headers_and_the_rule_reminder():
+    home = _home()
+    try:
+        memory = _zero(home).ensure()
+        text = memory.context_text()
+        assert "这份画像所有机器人都能读" not in text
+        assert "这份文件由 shared_memory 自动刷新" not in text
+        assert "共享规矩只能由主人在明确同意后" not in text
+        assert "写笔记或补充画像用" in text
+        # The files keep those lines for people reading them.
+        user_raw = (memory.directory / "USER.md").read_text(encoding="utf-8")
+        assert "> 这份画像所有机器人都能读" in user_raw
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
 def test_proposal_traversal_is_rejected_and_nothing_is_written():
     home = _home()
     try:

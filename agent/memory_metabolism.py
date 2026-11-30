@@ -417,15 +417,23 @@ class MemoryMetabolism:
             "user_entries": stats["targets"]["user"]["entries"],
             "archived": sum(len(p.archives) for p in stats.get("_plans", [])),
         }
+        from tools.memory_tool_store import MemoryStore
+
         with suppress(OSError):
             self.memories.mkdir(parents=True, exist_ok=True)
-            self.state_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            with MemoryStore._file_lock(self.state_path):
+                self.state_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
+                                           encoding="utf-8")
 
     def due(self, *, min_hours: float = 20.0) -> bool:
-        try:
-            last = float(json.loads(self.state_path.read_text(encoding="utf-8")).get("last_run_at") or 0)
-        except (OSError, ValueError, TypeError):
-            last = 0.0
+        from tools.memory_tool_store import MemoryStore
+
+        with MemoryStore._file_lock(self.state_path):
+            try:
+                last = float(json.loads(
+                    self.state_path.read_text(encoding="utf-8")).get("last_run_at") or 0)
+            except (OSError, ValueError, TypeError):
+                last = 0.0
         return (time.time() - last) >= min_hours * 3600
 
     def over_high_water(self, threshold: float = 0.9) -> bool:
@@ -444,14 +452,15 @@ class MemoryMetabolism:
     # -- entry point -------------------------------------------------------
     def run(self, *, dry_run: bool = False, today: Optional[date] = None,
             locked: bool = False) -> dict[str, Any]:
-        """One sleep pass. The read-plan-write span holds the store's file lock unless
-        the caller already holds it (``locked=True``), so a concurrent memory write
-        cannot land between the plan and the file rewrite."""
+        """One sleep pass. The read-plan-write span holds the SAME lock files the memory
+        tool writes through (MEMORY.md.lock, then USER.md.lock — fixed order), so a
+        concurrent ``add`` waits for the pass and cannot be overwritten by it."""
         if locked:
             return self._run_locked(dry_run=dry_run, today=today)
         from tools.memory_tool_store import MemoryStore
 
-        with MemoryStore._file_lock(self.state_path):
+        with MemoryStore._file_lock(self.memories / "MEMORY.md"), \
+                MemoryStore._file_lock(self.memories / "USER.md"):
             return self._run_locked(dry_run=dry_run, today=today)
 
     def _run_locked(self, *, dry_run: bool = False, today: Optional[date] = None) -> dict[str, Any]:

@@ -230,6 +230,11 @@ def _example(args: dict[str, Any], home: Path) -> dict[str, Any]:
 def growth_tool(action: str = "", **kwargs: Any) -> dict[str, Any]:
     home = _home()
     action = (action or "").strip().lower()
+    if action in {"writing", "personality", "example", "example_feedback"}:
+        from agent.review_signals import writes_blocked
+
+        if writes_blocked():
+            return {"success": False, "error": "测试模式，不写入长期记忆", "reason": "test_mode"}
     if action == "writing":
         return _write_writing(home, kwargs.get("content", ""), kwargs.get("old_text", ""))
     if action == "personality":

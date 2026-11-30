@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import re
+from contextvars import ContextVar
 from typing import Any, NoReturn
 
 
@@ -127,6 +128,23 @@ def learning_disabled(user_text: str = "") -> bool:
     if any(marker in lowered for marker in _NO_LEARN_MARKERS):
         return True
     return (user_text or "").strip().startswith("[测试]")
+
+
+# This turn's user message, so a write tool opened during a ``[测试]`` turn can refuse to teach
+# the seeded identity anything. Turn execution copies the agent's ContextVars into its tool
+# workers, so one bind at turn start reaches the memory/growth/shared-memory tools.
+_CURRENT_USER_TEXT: ContextVar[str] = ContextVar("hermes_current_user_text", default="")
+
+
+def bind_current_user_text(user_text: Any) -> None:
+    """Record the message this turn started from; each turn overwrites it."""
+    text = user_text if isinstance(user_text, str) else _content_text(user_text)
+    _CURRENT_USER_TEXT.set(text or "")
+
+
+def writes_blocked() -> bool:
+    """True when this turn must not write long-term memory (``[测试]``, test home, switch)."""
+    return learning_disabled(_CURRENT_USER_TEXT.get())
 
 
 def review_worth_running(user_text: Any, final_text: Any, messages: Any = None) -> bool:

@@ -1063,7 +1063,7 @@ def _previous_user_message_text(conversation_history: Optional[list[Any]]) -> st
     return ""
 
 
-_EXAMPLE_REQUEST_WORDS = ("例子", "案例", "先例", "以前怎么", "以前是", "类似", "参考", "上次")
+_EXAMPLE_REQUEST_WORDS = ("例子", "案例", "先例", "以前怎么", "以前是怎么", "有没有类似的案例")
 _EXAMPLE_INJECT_MAX_CHARS = 1200
 
 
@@ -1405,6 +1405,10 @@ def build_turn_context(
 
     # Preserve the original user message (no nudge injection).
     original_user_message = persist_user_message if persist_user_message is not None else user_message
+    # Write tools read this turn's ask so a ``[测试]`` turn cannot teach the seeded identity.
+    from agent.review_signals import bind_current_user_text
+
+    bind_current_user_text(original_user_message)
     should_review_memory = _tick_memory_nudge(agent)
     _emit_reaction(agent, original_user_message, persist_user_display_kind)
 

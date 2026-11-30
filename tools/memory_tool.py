@@ -267,6 +267,12 @@ def _invalid(message: str) -> tuple[str, str]:
 
 def _memory_tool(action, target, content, old_text, new_text, operations, store) -> tuple[str, str]:
     """``(outcome, result_json)``: ``rejected`` when refused or held before touching the store."""
+    # A ``[测试]`` / test-home turn must not teach the seeded identity anything; reads live in
+    # other tools and stay available.
+    from agent.review_signals import writes_blocked
+
+    if writes_blocked():
+        return "rejected", tool_error("测试模式，不写入长期记忆", success=False, reason="test_mode")
     # An omitted optional string can arrive as "" (#90468): let the new_text alias fill it.
     if not content and new_text:
         content = new_text
