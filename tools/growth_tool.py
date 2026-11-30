@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 _WRITING_HEADING = "## 实战区"
 _SOUL_HEADING = "## 长出来的东西"
+_SOUL_MAX_ENTRIES = 15
 _PLACEHOLDER_RE = re.compile(r"^\s*[（(]还没有实战修正|^\s*[（(]暂无")
 
 GROWTH_SCHEMA = {
@@ -193,6 +194,11 @@ def _write_personality(home: Path, content: str) -> dict[str, Any]:
     section = "\n".join(lines[start + 1:end]) if start >= 0 else ""
     if re.search(rf"\[{re.escape(stamp)}\]", section):
         return {"success": False, "error": "今天已经长过一条了；性格一天最多写一条。"}
+    # Growth is capped: past the ceiling the sleep pass distils the earliest lines into
+    # the deep sea, and SOUL is not silently rewritten to make room.
+    if start >= 0 and sum(
+            1 for line in lines[start + 1:end] if line.strip().startswith("- ")) >= _SOUL_MAX_ENTRIES:
+        return {"success": False, "error": "成长条目已满，等代谢提炼。"}
     clean = re.sub(r"^\[?\d{4}-\d{2}-\d{2}\]?\s*", "", content).strip()
     line = f"- [{stamp}] {clean}"
     _backup(home, path)

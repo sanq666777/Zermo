@@ -93,10 +93,10 @@ def test_reset_memory_forgets_person_and_keeps_project_knowledge():
         memory = (home / "memories" / "MEMORY.md").read_text(encoding="utf-8")
         assert "dryRun" in memory and "结论先行" not in memory
 
-        backup = Path(result["backup"])
-        assert (backup / "memories" / "USER.md").is_file()
-        assert "老王" in (backup / "memories" / "USER.md").read_text(encoding="utf-8")
-        assert "结论先行" in (backup / "memories" / "MEMORY.md").read_text(encoding="utf-8")
+        # A reset keeps no separate copy of the person it forgot: removed entries
+        # live on only in the deep-sea archive below.
+        assert result["backup"] == "", result
+        assert not list((home / "backups").glob("reset-*"))
 
         marker = json.loads((home / "memories" / "forget.json").read_text(encoding="utf-8"))
         assert marker["forget_before"] and result["forget_before"] == marker["forget_before"]
@@ -154,9 +154,8 @@ def test_reset_profile_returns_identity_and_keeps_ability():
         assert (home / "skills" / "douyin-publish" / "SKILL.md").is_file()
         assert (home / "examples" / "own" / "cover.md").is_file()
         assert (home / "WRITING.md").is_file() and (home / "DEEP.md").is_file()
-        backup = Path(result["backup"])
-        assert "我是 Zero" in (backup / "SOUL.md").read_text(encoding="utf-8")
-        assert "display_name" in (backup / "profile.yaml").read_text(encoding="utf-8")
+        assert result["backup"] == ""
+        assert not list((home / "backups").glob("reset-*"))
     finally:
         shutil.rmtree(home, ignore_errors=True)
 

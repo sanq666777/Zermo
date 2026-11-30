@@ -160,6 +160,27 @@ def test_one_plugin_cannot_change_what_the_next_one_reads(monkeypatch):
     assert _rows(rows_path)[0]["skill_review_due"] is False
 
 
+def test_test_homes_and_prefix_disable_learning(monkeypatch):
+    from agent.review_signals import learning_disabled, review_worth_running
+
+    monkeypatch.delenv("HERMES_NO_LEARN", raising=False)
+    monkeypatch.setenv("HERMES_HOME", "C:/Users/someone/.hermes")
+    assert learning_disabled() is False
+    assert review_worth_running("记住：发布前先跑 dryRun", "") is True
+
+    # A test turn says so in its first characters.
+    assert review_worth_running("[测试] 记住：发布前先跑 dryRun", "") is False
+
+    # Batch/acceptance homes never learn, even when the script forgets the env switch.
+    monkeypatch.setenv("HERMES_HOME", "D:/Hermes-Zero/.build/batch2/home")
+    assert learning_disabled() is True
+    assert review_worth_running("记住：发布前先跑 dryRun", "") is False
+
+    monkeypatch.setenv("HERMES_HOME", "C:/Users/someone/.hermes")
+    monkeypatch.setenv("HERMES_NO_LEARN", "1")
+    assert learning_disabled() is True
+
+
 @pytest.fixture(autouse=True)
 def _reset_plugins():
     yield

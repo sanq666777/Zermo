@@ -707,6 +707,41 @@ class ExampleLibrary:
             target.write_text("\n".join(head) + body.lstrip("\n"), encoding="utf-8", newline="\n")
             loser_path.unlink()
 
+    def retire_negative(self) -> dict[str, Any]:
+        """Move cards that keep failing (rejects >= 3 and more rejects than hits) to ``archive/``.
+
+        Called from the sleep pass: an example that was injected and then corrected three
+        times is teaching the wrong thing, so it leaves the recall pool but is never
+        deleted — the archive keeps it for a human to inspect.
+        """
+        if not self.ensure():
+            return {"ok": False, "retired": 0}
+        cards, _ = self.load_cards()
+        archive = self.root / "archive"
+        retired: list[str] = []
+        for card in cards:
+            if card["bucket"] == "external" or card.get("status") != "active":
+                continue
+            rejects, hits = int(card.get("rejects") or 0), int(card.get("hits") or 0)
+            if rejects < 3 or rejects <= hits:
+                continue
+            path = Path(card["path"])
+            try:
+                meta, body = _parse_frontmatter(path.read_text(encoding="utf-8-sig"))
+            except (OSError, UnicodeDecodeError):
+                continue
+            meta.update({"status": "retired", "retired_at": date.today().isoformat()})
+            archive.mkdir(parents=True, exist_ok=True)
+            target = archive / f"{card['bucket']}-{card['id']}.md"
+            head = ["---"] + [f"{key}: {value}" for key, value in meta.items()] + ["---", ""]
+            with suppress(OSError):
+                target.write_text("\n".join(head) + body.lstrip("\n"), encoding="utf-8", newline="\n")
+                path.unlink()
+                retired.append(card["uid"])
+        if retired:
+            self.rebuild()
+        return {"ok": True, "retired": len(retired), "cards": retired}
+
     # -- inbox -------------------------------------------------------------
     def import_inbox(self) -> dict[str, int]:
         inbox = self.root / "inbox"

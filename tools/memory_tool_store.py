@@ -48,6 +48,50 @@ def _store_target(filename: str) -> str:
     return "user" if filename == "USER.md" else "memory"
 
 
+_DECISION_WORDS = ("以后", "记住", "规定", "决定")
+_PREFERENCE_WORDS = ("喜欢", "讨厌", "偏好")
+_CORRECTION_WORDS = ("不对", "错了", "改成")
+
+
+def _infer_entry_kind(text: str) -> str:
+    """The small kind vocabulary the memory files already carry, guessed from wording."""
+    if any(word in text for word in _CORRECTION_WORDS):
+        return "correction"
+    if any(word in text for word in _PREFERENCE_WORDS):
+        return "preference"
+    if any(word in text for word in _DECISION_WORDS):
+        return "decision"
+    return "fact"
+
+
+def _annotate_entry(body: str, target: str, meta: Optional[dict[str, str]] = None,
+                    previous: str = "") -> str:
+    """``body`` with the ``<!-- mem ... -->`` comment the write path keeps beside it.
+
+    The store hands out clean entry text; the comment is re-attached on every write so
+    ``scope=user`` survives for the reset path, and the kind/t it already had are kept
+    rather than reset on each edit.
+    """
+    from datetime import date
+
+    prior = meta or {}
+    previous_pairs: dict[str, str] = {}
+    if previous and "<!-- mem" in previous:
+        with suppress(Exception):
+            from agent.memory_index import split_meta
+
+            previous_pairs = split_meta(previous)[1]
+    kind = prior.get("kind") or previous_pairs.get("kind") or _infer_entry_kind(body)
+    stamp = prior.get("t") or previous_pairs.get("t") or date.today().isoformat()
+    scope = prior.get("scope") or previous_pairs.get("scope") or (
+        "user" if target == "user" else "project")
+    pairs = {"kind": kind, "t": stamp, "scope": scope}
+    for key, value in {**previous_pairs, **prior}.items():
+        if key not in pairs and value:
+            pairs[key] = value
+    return body + " <!-- mem " + " ".join(f"{key}={value}" for key, value in pairs.items()) + " -->"
+
+
 def _drift_error(path: Path, bak_path: str) -> dict[str, Any]:
     """External drift: the file wouldn't round-trip, so flushing would discard content."""
     return _error((
@@ -198,6 +242,9 @@ class MemoryStore:
         # Bodies already injected by per-turn recall in THIS session: repeating them every
         # turn only burns context, so they join the exclusion set after their first turn.
         self._recalled_bodies: set[str] = set()
+        # body -> its full annotated line, so metadata (kind/t/scope) survives a rewrite
+        # while the entries this store exposes stay plain text.
+        self._meta_by_body: dict[str, str] = {}
         self._consolidation_failures = 0  # per turn; reset by reset_consolidation_failures()
 
     # Per-turn counter of failed at-capacity consolidation attempts; reset at each turn boundary by
@@ -288,6 +335,15 @@ class MemoryStore:
                        | self._recalled_bodies)
             hits = index.recall(query, exclude=exclude, limit=limit, budget_chars=budget_chars)
             if not hits:
+                # Nothing in the active files: if the ask points at something old, dredge
+                # the compressed deep sea. Its lines are labelled and never re-indexed.
+                from agent.memory_index import _DEEP_TIME_WORDS, search_deep
+
+                if any(word in query for word in _DEEP_TIME_WORDS):
+                    deep = search_deep(index.dir, query, limit=limit, exclude=exclude)
+                    return "\n".join(
+                        f"- [深海{(' · ' + hit.when[:10]) if hit.when else ''}] {hit.body}"
+                        for hit in deep)
                 return ""
             self._recalled_bodies.update(hit.body for hit in hits)
             index.record_use(hit.rowid for hit in hits)
@@ -353,8 +409,51 @@ class MemoryStore:
     def _entries_for(self, target: str) -> list[str]:
         return self.user_entries if target == "user" else self.memory_entries
 
+    def _carry_meta(self, target: str, new_entry: str, old_entry: str = "") -> None:
+        """Give a rewritten entry the metadata of the one it replaced.
+
+        A replace/patch keeps ``scope`` (and kind) across the edit; otherwise the next
+        write would silently drop the comment and the reset path would stop seeing it.
+        """
+        if not new_entry:
+            return
+        try:
+            from agent.memory_index import split_meta
+
+            body = split_meta(new_entry)[0]
+        except Exception:
+            return
+        if not body:
+            return
+        try:
+            old_body = split_meta(old_entry)[0] if old_entry else ""
+        except Exception:
+            old_body = ""
+        previous = (self._meta_by_body.get(old_body, "") if old_body else "") or old_entry or ""
+        if "<!-- mem" not in previous:
+            # A hand-written legacy entry stays exactly as it was: only entries the
+            # tool itself annotated carry metadata forward.
+            return
+        self._meta_by_body[body] = _annotate_entry(body, target, {}, previous)
+
     def _set_entries(self, target: str, entries: list[str]):
-        setattr(self, "user_entries" if target == "user" else "memory_entries", entries)
+        """Keep clean bodies in memory; remember each entry's metadata comment for the
+        next write (the file stays annotated, the store's API stays plain text)."""
+        clean: list[str] = []
+        for entry in entries:
+            if not entry:
+                clean.append(entry)
+                continue
+            try:
+                from agent.memory_index import split_meta
+
+                body, meta = split_meta(entry)
+            except Exception:
+                body, meta = entry, {}
+            if meta and body:
+                self._meta_by_body[body] = _annotate_entry(body, target, meta)
+            clean.append(body if body else entry)
+        setattr(self, "user_entries" if target == "user" else "memory_entries", clean)
 
     def _char_count(self, target: str) -> int:
         return len(ENTRY_DELIMITER.join(self._entries_for(target)))
@@ -415,7 +514,14 @@ class MemoryStore:
             if not read_ok:
                 return _read_failed_error(path)
             oversized = not skip_drift and self._has_oversized_entry(target, raw)
-            before = list(dict.fromkeys(self._parse_entries(raw)))
+            # Entry text without the internal metadata comment, matching what the store
+            # exposes and what the closure returns (a set-compare against raw metadata
+            # would read every annotated entry as drift).
+            from agent.memory_index import split_meta
+
+            before = list(dict.fromkeys(
+                body for body in (split_meta(entry)[0] for entry in self._parse_entries(raw))
+                if body))
             self._set_entries(target, before)
             FAILURE_CLASS.set("other")  # read below: only this closure's refusal counts
             result = mutate(self._entries_for(target), self._char_limit(target))
@@ -491,6 +597,19 @@ class MemoryStore:
             return _error("Content cannot be empty.", "missing_content")
         if scan_error := _scan_memory_content(content):
             return _error(scan_error, "scan_blocked")
+        # The entry text stays plain; its metadata comment rides in ``_meta_by_body``
+        # and the write path re-attaches it (scope=user is what a reset archives).
+        from agent.memory_index import split_meta
+
+        if "<!-- mem" in content:
+            body = split_meta(content)[0]
+            annotated = content
+        else:
+            body = content
+            annotated = _annotate_entry(content, target)
+        if body:
+            self._meta_by_body[body] = annotated
+            content = body
 
         def _add(entries, limit):
             if content in entries:
@@ -567,6 +686,7 @@ class MemoryStore:
             if after is None:
                 return _error(message, failure_class)
             patched = entries[:idx] + [after] + entries[idx + 1:]
+            self._carry_meta(target, after, before)
             new_total = len(ENTRY_DELIMITER.join(patched))
             if new_total > limit:
                 return self._failure_with_entries(target, (
@@ -618,6 +738,7 @@ class MemoryStore:
             replaced = entries[:idx] + ([] if new_content is None else [new_content]) + entries[idx + 1:]
             if new_content is None:
                 return replaced, "Entry removed.", {"removed_entry": entries[idx]}
+            self._carry_meta(target, new_content, entries[idx])
             new_total = len(ENTRY_DELIMITER.join(replaced))
             if new_total > limit:
                 return self._failure_with_entries(target, (
@@ -719,6 +840,10 @@ class MemoryStore:
                 matched.append(previous_content)
                 if after is not None:
                     produced[i + 1] = after
+                if act == "replace" and content:
+                    self._carry_meta(target, content, previous_content or "")
+                elif act == "patch" and after is not None:
+                    self._carry_meta(target, after, previous_content or "")
             if entries and not working and not (len(ops) == 1 and ops[0].get("action") == "remove"):
                 # #103419: a consolidation batch that removes the last entry would
                 # commit an empty file as a normal successful write. Refuse; a batch of
@@ -819,13 +944,36 @@ class MemoryStore:
         paths use ``_read_raw_checked`` so they can refuse to overwrite an unreadable file."""
         return MemoryStore._parse_entries(MemoryStore._read_raw_checked(path)[0])
 
-    @staticmethod
-    def _write_file(path: Path, entries: list[str]):
+    def _write_file(self, path: Path, entries: list[str]):
         """Atomic temp-file + rename: readers never see a truncated file. Callers
         hold ``_file_lock`` (via ``_mutate``): a bare write from an earlier snapshot
-        drops concurrent entries (#119668)."""
+        drops concurrent entries (#119668). Every entry is written with its
+        ``<!-- mem ... -->`` comment attached (metadata is internal, not an entry)."""
+        target = _store_target(path.name)
+        annotated: list[str] = []
+        for entry in entries:
+            if not entry:
+                annotated.append(entry)
+                continue
+            try:
+                from agent.memory_index import split_meta
+
+                body, meta = split_meta(entry)
+            except Exception:
+                body, meta = entry, {}
+            if not body:
+                annotated.append(entry)
+                continue
+            known = self._meta_by_body.get(body, "")
+            if not known and not meta:
+                # Hand-written or legacy entry the tool never annotated: leave it as is.
+                annotated.append(body)
+                continue
+            line = _annotate_entry(body, target, meta, known)
+            self._meta_by_body[body] = line
+            annotated.append(line)
         try:
-            atomic_write_text(path, ENTRY_DELIMITER.join(entries), tmp_prefix=".mem_")
+            atomic_write_text(path, ENTRY_DELIMITER.join(annotated), tmp_prefix=".mem_")
         except OSError as e:
             raise RuntimeError(f"Failed to write memory file {path}: {e}")
 
@@ -836,7 +984,13 @@ class MemoryStore:
         empty entries, padding) are NOT drift: parsing only strips whitespace, so the flush
         loses nothing but whitespace, and refusing there blocked every replace/remove on a
         hand-formatted file for good (#107270)."""
-        return max(map(len, self._parse_entries(raw)), default=0) > self._char_limit(target)
+        try:
+            from agent.memory_index import split_meta
+
+            entries = [split_meta(entry)[0] for entry in self._parse_entries(raw)]
+        except Exception:
+            entries = self._parse_entries(raw)
+        return max(map(len, entries), default=0) > self._char_limit(target)
 
     def _drift_backup(self, target: str, raw: str) -> str:
         """``.bak.<ts>[.<n>]`` snapshot of *raw* before a drift refusal or a delete that drops an

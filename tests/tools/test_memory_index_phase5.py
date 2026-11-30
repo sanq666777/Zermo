@@ -188,6 +188,98 @@ def test_recalled_entry_is_not_repeated_within_the_session():
     assert "QX-9" not in second, second
 
 
+def test_deep_archive_is_searchable_without_an_index():
+    import gzip
+
+    home = _home()
+    folder = _memories(home)
+    deep = folder / "archive" / "deep"
+    deep.mkdir(parents=True)
+    with gzip.open(deep / "daily-2026-05-01.md.gz", "wt", encoding="utf-8") as handle:
+        handle.write("2026-05-01 流水\n"
+                     "- 那天试着把封面改成半张脸侧光，点击率翻倍\n"
+                     "- 无关的一行\n")
+
+    from agent.memory_index import search_deep
+
+    hits = search_deep(folder, "以前封面侧光那天的做法")
+    assert hits and hits[0].source == "deep", hits
+    assert "半张脸侧光" in hits[0].body
+    assert search_deep(folder, "完全无关的另一个主题") == []
+    # The deep sea is scanned in place; no index is built for it.
+    assert not (folder / "index.db").exists()
+
+
+def test_forget_cutoff_hides_deep_lines_from_before_the_reset():
+    import gzip
+
+    home = _home()
+    folder = _memories(home)
+    deep = folder / "archive" / "deep"
+    deep.mkdir(parents=True)
+    for name, text in (("daily-2026-05-01.md.gz", "- 封面侧光的老办法"),
+                       ("daily-2026-07-01.md.gz", "- 封面侧光的新办法")):
+        with gzip.open(deep / name, "wt", encoding="utf-8") as handle:
+            handle.write(text + "\n")
+    (folder / "forget.json").write_text(
+        '{"forget_before": "2026-06-01T09:00:00", "reason": "memory_reset"}', encoding="utf-8")
+
+    from agent.memory_index import search_deep
+
+    bodies = [hit.body for hit in search_deep(folder, "封面侧光的办法", limit=5)]
+    assert any("新办法" in body for body in bodies), bodies
+    assert all("老办法" not in body for body in bodies), bodies
+
+
+def test_added_entries_carry_kind_and_scope_metadata():
+    home = _home()
+    folder = _memories(home)
+    store = _store()
+
+    assert store.add("user", "他喜欢半夜剪片")["success"]
+    assert store.add("memory", "以后发布前先跑 dryRun 演练")["success"]
+
+    user_raw = (folder / "USER.md").read_text(encoding="utf-8")
+    memory_raw = (folder / "MEMORY.md").read_text(encoding="utf-8")
+    assert "<!-- mem" in user_raw and "kind=preference" in user_raw and "scope=user" in user_raw
+    assert "<!-- mem" in memory_raw and "kind=decision" in memory_raw and "scope=project" in memory_raw
+    # The comment is bookkeeping, not part of the entry the tool exposes.
+    assert store._entries_for("user") == ["他喜欢半夜剪片"]
+    assert store._entries_for("memory") == ["以后发布前先跑 dryRun 演练"]
+
+    # A rewrite keeps the comment instead of dropping it.
+    assert store.replace("user", "半夜剪片", "他喜欢凌晨剪片")["success"]
+    assert "scope=user" in (folder / "USER.md").read_text(encoding="utf-8")
+
+
+def test_rebuild_keeps_learned_use_counts():
+    home = _home()
+    folder = _memories(home)
+    entry = "发布前先跑 dryRun 演练"
+    _write_memory(folder, entry)
+
+    from agent.memory_index import MemoryIndex
+
+    index = MemoryIndex(folder)
+    assert index.ensure()
+    hits = index.recall("dryRun 演练")
+    assert hits, "entry should be recallable"
+    index.record_use([hits[0].rowid] * 3)
+
+    # A new entry changes the files, so the next ensure() rebuilds from scratch.
+    _write_memory(folder, entry, "另一条新记忆")
+    assert index.ensure()
+
+    import sqlite3
+
+    conn = sqlite3.connect(str(folder / "index.db"))
+    try:
+        count = conn.execute("SELECT use_count FROM entries WHERE body=?", (entry,)).fetchone()
+    finally:
+        conn.close()
+    assert count is not None and count[0] == 3, count
+
+
 def _main() -> int:
     failures = 0
     tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]

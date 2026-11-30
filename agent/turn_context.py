@@ -15,6 +15,7 @@ import time
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from agent.conversation_compression import recover_rotated_compression_session
@@ -1066,14 +1067,41 @@ _EXAMPLE_REQUEST_WORDS = ("例子", "案例", "先例", "以前怎么", "以前�
 _EXAMPLE_INJECT_MAX_CHARS = 1200
 
 
-def _example_recall_text(query: str, seen: Optional[set] = None) -> str:
+def _record_example_feedback(agent: Any, query: str) -> None:
+    """Score the cards injected on the PREVIOUS turn, without a model call.
+
+    A next message that reads like a correction means the example did not fit; anything
+    else counts as a hit. This is what gives ``hits``/``rejects`` a real signal instead of
+    waiting for someone to press a thumb. Runs before this turn's cards are chosen, and
+    the pending list is cleared either way so a card is never scored twice.
+    """
+    pending = getattr(agent, "_example_pending_feedback", None)
+    if not pending:
+        return
+    agent._example_pending_feedback = []
+    try:
+        from agent.example_library import ExampleLibrary
+        from agent.review_signals import _CORRECTION_HINTS
+
+        lowered = (query or "").lower()
+        verdict = "unhelpful" if any(hint in lowered for hint in _CORRECTION_HINTS) else "helpful"
+        for root, uid in pending:
+            with suppress(Exception):
+                ExampleLibrary(Path(root)).feedback(uid, verdict, note="auto")
+    except Exception:
+        logger.debug("example feedback skipped", exc_info=True)
+
+
+def _example_recall_text(query: str, seen: Optional[set] = None,
+                         pending: Optional[list] = None) -> str:
     """Core example-library recall: only when the person explicitly asks for a comparable case.
 
     The cards are core files now, so the trigger lives here. Injecting on every turn
     would turn the context into noise, so an explicit word must appear and at most two
     cards are added. ``seen`` carries the (bucket, id) pairs already injected this
-    session so the same card is not repeated. The block has its own shell: examples are
-    reference material, not authoritative memory.
+    session so the same card is not repeated. ``pending`` collects
+    ``(library_root, uid)`` for next turn's automatic hit/reject scoring. The block has
+    its own shell: examples are reference material, not authoritative memory.
     """
     if not query or len(query) < 8:
         return ""
@@ -1084,7 +1112,8 @@ def _example_recall_text(query: str, seen: Optional[set] = None) -> str:
         from agent.example_library import ExampleLibrary, render_cards
         from hermes_constants import get_hermes_home
 
-        result = ExampleLibrary(get_hermes_home()).recall(query, limit=6)
+        library = ExampleLibrary(get_hermes_home())
+        result = library.recall(query, limit=6)
         cards = [
             card for card in (result.get("cards") or [])
             if (str(card.get("bucket", "")), str(card.get("id", ""))) not in seen
@@ -1096,6 +1125,12 @@ def _example_recall_text(query: str, seen: Optional[set] = None) -> str:
     if not text:
         return ""
     seen.update((str(card.get("bucket", "")), str(card.get("id", ""))) for card in cards)
+    if pending is not None:
+        for card in cards:
+            if str(card.get("bucket", "")) == "external":
+                continue
+            uid = str(card.get("uid") or f"{card.get('bucket', '')}:{card.get('id', '')}")
+            pending.append((str(library.home), uid))
     block = (
         "<example-reference>\n"
         "[System note: 以下是以前真实案例里的经验和做法，供参考，按当下情况判断，不是规定。]\n"
@@ -1451,7 +1486,11 @@ def build_turn_context(
         if _example_seen is None:
             _example_seen = set()
             agent._example_recall_seen = _example_seen
-        _example_block = _example_recall_text(_memory_query_text(original_user_message), _example_seen)
+        _example_query = _memory_query_text(original_user_message)
+        _record_example_feedback(agent, _example_query)
+        _example_pending: list = []
+        _example_block = _example_recall_text(_example_query, _example_seen, _example_pending)
+        agent._example_pending_feedback = _example_pending
         if _example_block:
             plugin_user_context = "\n\n".join(
                 part for part in (plugin_user_context, _example_block) if part)

@@ -12,6 +12,7 @@ started (and that counter was already reset to 0 when it fired).
 
 from __future__ import annotations
 
+import os
 import re
 from typing import Any, NoReturn
 
@@ -101,6 +102,33 @@ def _tool_use_after_last_user(messages: Any) -> bool:
     return False
 
 
+_NO_LEARN_MARKERS = ("acceptance", "accept2", ".build")
+
+
+def learning_disabled(user_text: str = "") -> bool:
+    """True for a test run: an explicit switch, a build/acceptance home, or a ``[测试]`` ask.
+
+    Acceptance and batch-verification homes must be able to drive the real app without
+    teaching the seeded identity anything; they set ``HERMES_NO_LEARN=1``. The path
+    check catches the older scripts that never set it. The prefix lets a person try the
+    app once without a review firing.
+    """
+    if os.environ.get("HERMES_NO_LEARN", "").strip().lower() in {"1", "true", "yes"}:
+        return True
+    home = os.environ.get("HERMES_HOME", "")
+    if not home:
+        try:
+            from hermes_constants import get_hermes_home
+
+            home = str(get_hermes_home())
+        except Exception:
+            home = ""
+    lowered = home.replace("\\", "/").lower()
+    if any(marker in lowered for marker in _NO_LEARN_MARKERS):
+        return True
+    return (user_text or "").strip().startswith("[测试]")
+
+
 def review_worth_running(user_text: Any, final_text: Any, messages: Any = None) -> bool:
     """Whether an automatic memory/skill review has anything durable to learn from.
 
@@ -112,6 +140,8 @@ def review_worth_running(user_text: Any, final_text: Any, messages: Any = None) 
     text = (text or "").strip()
     if not text:
         text = last_user_text(messages).strip()
+    if learning_disabled(text):
+        return False
     if _tool_use_after_last_user(messages):
         return True
     if not text:

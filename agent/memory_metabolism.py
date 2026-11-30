@@ -46,7 +46,7 @@ DEFAULTS: dict[str, int] = {
     "entry_chars": 400,
     "daily_retention_days": 90,
     "archive_retention_years": 2,
-    "backup_keep": 5,
+    "backup_keep": 2,  # DEEP.md: 代谢删除前先备份（留 2 份）
 }
 
 _KIND_SCORE = {"correction": 2.0, "preference": 1.5, "decision": 1.4,
@@ -59,14 +59,46 @@ _DATE_RE = re.compile(r"\[?(\d{4}-\d{2}-\d{2})\]?")
 # Rules
 # ---------------------------------------------------------------------------
 
+def _config_char_limits(home: Path) -> dict[str, int]:
+    """``memory.memory_char_limit`` / ``user_char_limit`` from the app config, if set.
+
+    The config is the one source of truth for the memory budget (the memory tool reads
+    the same keys). ``DEEP.md``'s numbers remain the fallback, so an older home and a
+    hand-written rule file keep working.
+    """
+    memory: dict[str, Any] = {}
+    try:
+        from hermes_constants import get_hermes_home
+
+        ours = Path(home).resolve()
+        if ours == Path(get_hermes_home()).resolve():
+            from hermes_cli.config import load_config_readonly
+
+            memory = (load_config_readonly() or {}).get("memory") or {}
+        else:
+            import yaml
+
+            raw = yaml.safe_load((Path(home) / "config.yaml").read_text(encoding="utf-8-sig")) or {}
+            memory = raw.get("memory") or {}
+    except Exception:
+        return {}
+    out: dict[str, int] = {}
+    for key, name in (("memory_char_limit", "memory_chars"), ("user_char_limit", "user_chars")):
+        with suppress(TypeError, ValueError):
+            value = int(memory.get(key) or 0)
+            if value > 0:
+                out[name] = value
+    return out
+
+
 def read_rules(home: Path) -> dict[str, int]:
-    """Parse the numeric limits in ``DEEP.md``; missing lines keep the defaults."""
+    """Parse the numeric limits in ``DEEP.md``; the app config wins for the char caps."""
     rules = dict(DEFAULTS)
     path = Path(home) / "DEEP.md"
     try:
         text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError):
-        return rules
+        text = ""
     patterns = {
         "memory_chars": r"MEMORY\s*(\d+)\s*字",
         "user_chars": r"USER\s*(\d+)\s*字",
@@ -79,6 +111,7 @@ def read_rules(home: Path) -> dict[str, int]:
         if match:
             with suppress(ValueError):
                 rules[key] = max(0, int(match.group(1)))
+    rules.update(_config_char_limits(home))
     return rules
 
 
@@ -221,14 +254,70 @@ class MemoryMetabolism:
                 working[conflict["index"]] = entry
             else:
                 archives.append((entry, "merged", old))
-        while _usage(working) > cap:
-            candidates = [(i, e) for i, e in enumerate(working) if not is_protected(e)]
-            if not candidates:
-                break
-            index, entry = min(candidates, key=lambda pair: entry_score(pair[1], use_counts, today))
-            archives.append((entry, "over_cap", ""))
-            working.pop(index)
+        # Past 90% of the cap, shed to 75% in one pass: near the ceiling every write
+        # starts failing, and the person should not have to consolidate by hand.
+        if cap > 0 and _usage(working) > cap * 0.9:
+            floor = int(cap * 0.75)
+            while _usage(working) > floor:
+                candidates = [(i, e) for i, e in enumerate(working) if not is_protected(e)]
+                if not candidates:
+                    break
+                index, entry = min(candidates, key=lambda pair: entry_score(pair[1], use_counts, today))
+                archives.append((entry, "over_cap", ""))
+                working.pop(index)
         return TargetPlan(target=target, before=before, after=working, archives=archives)
+
+    # -- SOUL growth ceiling -----------------------------------------------
+    def _compact_soul(self, today: date, *, dry_run: bool) -> int:
+        """When SOUL carries 15+ growth lines, sink the earliest 10 into the archive.
+
+        The section head keeps a pointer line, so the person sees that the early growth
+        is in the deep sea rather than gone. The prose itself is not rewritten here —
+        distillation into prose belongs to the later examiner pass.
+        """
+        path = self.home / "SOUL.md"
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError):
+            return 0
+        lines = text.splitlines()
+        start = next((i for i, line in enumerate(lines) if line.strip() == "## 长出来的东西"), -1)
+        if start < 0:
+            return 0
+        end = len(lines)
+        for later in range(start + 1, len(lines)):
+            if lines[later].startswith("## "):
+                end = later
+                break
+        indexes = [i for i in range(start + 1, end) if lines[i].strip().startswith("- ")]
+        if len(indexes) < 15:
+            return 0
+        moved = [lines[i].strip() for i in indexes[:10]]
+        if dry_run:
+            return len(moved)
+        archive = self.archive / f"soul-{today.strftime('%Y-%m')}.md"
+        try:
+            archive.parent.mkdir(parents=True, exist_ok=True)
+            fresh = not archive.exists() or archive.stat().st_size == 0
+            with archive.open("a", encoding="utf-8", newline="\n") as handle:
+                if fresh:
+                    handle.write(f"# SOUL 成长归档 {today.strftime('%Y-%m')}\n\n")
+                for line in moved:
+                    handle.write(line + "\n")
+        except OSError as exc:
+            logger.warning("SOUL growth archive failed: %s", exc)
+            return 0
+        moved_set = set(indexes[:10])
+        kept = [line for i, line in enumerate(lines) if i not in moved_set]
+        heading = next(i for i, line in enumerate(kept) if line.strip() == "## 长出来的东西")
+        marker = (f"- [提炼 {today.isoformat()}] 见 archive/soul-{today.strftime('%Y-%m')}.md"
+                  f"（10 条早期成长，已沉入深海）")
+        insert = heading + 1
+        while insert < len(kept) and not kept[insert].strip():
+            insert += 1
+        kept.insert(insert, marker)
+        _atomic_write(path, "\n".join(kept).rstrip() + "\n")
+        return len(moved)
 
     # -- backup ------------------------------------------------------------
     def backup(self, stamp: Optional[str] = None) -> Optional[Path]:
@@ -306,6 +395,8 @@ class MemoryMetabolism:
                 f"- 每日记事归档：{len(stats.get('daily_retired', []))} 份",
                 f"- 旧 archive 压缩：{len(stats.get('archives_compressed', []))} 份",
             ]
+            if stats.get("soul_moved"):
+                lines.append(f"- SOUL 早期成长下沉：{stats['soul_moved']} 条")
             for plan in stats.get("_plans", []):
                 lines.append(
                     f"- {plan.target}: {len(plan.before)} → {len(plan.after)} 条，"
@@ -337,8 +428,33 @@ class MemoryMetabolism:
             last = 0.0
         return (time.time() - last) >= min_hours * 3600
 
+    def over_high_water(self, threshold: float = 0.9) -> bool:
+        """True when MEMORY or USER is past ``threshold`` of its cap.
+
+        The sleep pass runs early in that case, ignoring the 20-hour throttle: a file
+        that close to the limit starts refusing writes, which is worse than a longer
+        consolidation.
+        """
+        for target, name in (("memory", "MEMORY.md"), ("user", "USER.md")):
+            cap = self.rules["memory_chars" if target == "memory" else "user_chars"]
+            if cap > 0 and _usage(_read_entries(self.memories / name)) > cap * threshold:
+                return True
+        return False
+
     # -- entry point -------------------------------------------------------
-    def run(self, *, dry_run: bool = False, today: Optional[date] = None) -> dict[str, Any]:
+    def run(self, *, dry_run: bool = False, today: Optional[date] = None,
+            locked: bool = False) -> dict[str, Any]:
+        """One sleep pass. The read-plan-write span holds the store's file lock unless
+        the caller already holds it (``locked=True``), so a concurrent memory write
+        cannot land between the plan and the file rewrite."""
+        if locked:
+            return self._run_locked(dry_run=dry_run, today=today)
+        from tools.memory_tool_store import MemoryStore
+
+        with MemoryStore._file_lock(self.state_path):
+            return self._run_locked(dry_run=dry_run, today=today)
+
+    def _run_locked(self, *, dry_run: bool = False, today: Optional[date] = None) -> dict[str, Any]:
         today = today or date.today()
         use_counts = _load_use_counts(self.memories)
         plans = [self._plan_target("memory", use_counts=use_counts, today=today),
@@ -351,6 +467,7 @@ class MemoryMetabolism:
 
         daily_retired = self._retire_daily(today, dry_run=dry_run)
         archives_compressed = self._compress_archives(today, dry_run=dry_run)
+        soul_moved = self._compact_soul(today, dry_run=dry_run)
 
         if not dry_run:
             for plan in plans:
@@ -373,6 +490,7 @@ class MemoryMetabolism:
             "backup": str(backup) if backup else None,
             "daily_retired": daily_retired,
             "archives_compressed": archives_compressed,
+            "soul_moved": soul_moved,
             "targets": {
                 plan.target: {
                     "before": len(plan.before), "after": len(plan.after),

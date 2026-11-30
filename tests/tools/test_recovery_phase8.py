@@ -215,21 +215,21 @@ def test_memory_reset_then_restore_returns_person_memory():
         _add_runtime_memory(profile, "用户：他养过一只叫煤球的猫。 <!-- mem scope=user kind=fact -->",
                             "他叫老王。\n§\n他住在上海。\n", "旧日记：他去了北京。")
 
-        from hermes_cli.first_meet import reset_memory
+        from hermes_cli.first_meet import backup_identity, reset_memory
 
+        # A reset no longer backs itself up, so a wanted copy is taken explicitly.
+        backup = backup_identity(profile, reason="manual-test-backup")
         reset = reset_memory(profile, target="all")
-        assert reset["ok"]
+        assert reset["ok"] and reset["backup"] == ""
         assert "我还不知道你是谁" in (profile / "memories" / "USER.md").read_text(encoding="utf-8")
         assert "煤球" not in (profile / "memories" / "MEMORY.md").read_text(encoding="utf-8")
         assert "dryRun" in (profile / "memories" / "MEMORY.md").read_text(encoding="utf-8")
         assert (profile / "memories" / "forget.json").is_file()
 
         listing = bot.memory_backups("temp-bot")
-        reset_rows = [row for row in listing["backups"] if row["kind"] == "reset"]
-        assert reset_rows, listing
-        backup = reset_rows[0]["path"]
+        assert listing["backups"], listing
 
-        res = bot.restore_memory("temp-bot", backup, confirm=True)
+        res = bot.restore_memory("temp-bot", str(backup), confirm=True)
         assert res["ok"], res
         assert "老王" in (profile / "memories" / "USER.md").read_text(encoding="utf-8")
         assert "煤球" in (profile / "memories" / "MEMORY.md").read_text(encoding="utf-8")

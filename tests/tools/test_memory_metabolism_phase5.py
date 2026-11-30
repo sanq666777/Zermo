@@ -171,6 +171,76 @@ def test_rules_parsed_from_deep_and_throttle():
         shutil.rmtree(home, ignore_errors=True)
 
 
+def test_config_limits_override_deep_numbers():
+    home = _home()
+    try:
+        (home / "config.yaml").write_text(
+            "memory:\n  memory_char_limit: 100\n  user_char_limit: 80\n", encoding="utf-8")
+        from agent.memory_metabolism import read_rules
+
+        rules = read_rules(home)
+        assert rules["memory_chars"] == 100, rules
+        assert rules["user_chars"] == 80, rules
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def test_near_cap_sheds_to_seventy_five_percent():
+    cap = 250
+    home = _home(deep=f"## 上限\n- MEMORY {cap} 字 / USER 1375 字；单条 400 字。\n")
+    try:
+        entries = [
+            "小红书主号 A 每周一检查登录状态和发布队列",
+            "短剧封面只留两个字，压右下角，背景压暗",
+            "视频号上传请求头必须补 Content-Length",
+            "导演排站位先定人物位置，再写镜头和视线",
+            "封面验收线：缩到 120px 还认得出主角和情绪",
+            "错误提示要写清楚下一步做什么，不只说失败",
+            "发布前一律 dryRun 演练，真发要主人明确说",
+            "每日记事超过 12000 字就不再追加",
+            "例子库外部卡片只读，反馈只记在自己的卡上",
+            "记忆条目里不放账号密码和 Cookie",
+        ]
+        _write(home, *entries)
+        from agent.memory_metabolism import ENTRY_DELIMITER, MemoryMetabolism
+
+        before = len(ENTRY_DELIMITER.join(entries))
+        assert before > cap * 0.9, before
+
+        MemoryMetabolism(home).run()
+        after = _read(home)
+        used = len(ENTRY_DELIMITER.join(after))
+        assert 0 < used <= int(cap * 0.75) + 5, used
+        assert "reason=over_cap" in _archive_text(home)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def test_soul_growth_sinks_earliest_ten_when_full():
+    home = _home()
+    try:
+        soul = home / "SOUL.md"
+        lines = ["# SOUL", "", "## 我是谁", "", "一个安静的人。", "", "## 长出来的东西", ""]
+        lines += [f"- [2026-01-{index:02d}] 成长第{index}条：从一次纠正里学到的东西"
+                  for index in range(1, 16)]
+        soul.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        from agent.memory_metabolism import MemoryMetabolism
+
+        result = MemoryMetabolism(home).run()
+        assert result["soul_moved"] == 10, result
+        text = soul.read_text(encoding="utf-8")
+        assert "已沉入深海" in text and "archive/soul-" in text
+        remaining = [line for line in text.splitlines() if line.strip().startswith("- ")]
+        assert len(remaining) == 6, remaining  # 5 kept + the pointer line
+        archive = list((home / "memories" / "archive").glob("soul-*.md"))
+        assert len(archive) == 1
+        archived = archive[0].read_text(encoding="utf-8")
+        assert archived.count("成长第") == 10 and "成长第1条" in archived
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
 def _main() -> int:
     failures = 0
     tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]

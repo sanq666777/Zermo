@@ -288,6 +288,58 @@ def test_profile_sees_own_cards_before_launch_library():
         shutil.rmtree(root, ignore_errors=True)
 
 
+def test_injected_card_is_scored_on_the_next_turn():
+    home = _home()
+    try:
+        from agent.example_library import ExampleLibrary
+        from agent.turn_context import _record_example_feedback
+
+        lib = ExampleLibrary(home)
+        assert lib.add({"id": "cover-auto", "scene": "短剧封面", "problem": "点击率低",
+                        "example": "半张脸侧光", "why": "单一视觉落点"}, bucket="own")["ok"]
+        card = lib.recall("短剧封面", limit=1)["cards"][0]
+
+        class _Agent:
+            pass
+
+        agent = _Agent()
+        agent._example_pending_feedback = [(str(lib.home), card["uid"])]
+        _record_example_feedback(agent, "不对，这个封面方案太暗了")
+        after = ExampleLibrary(home)._find(card["uid"])
+        assert after is not None and after["rejects"] == 1 and after["hits"] == 0
+        assert agent._example_pending_feedback == []
+
+        agent._example_pending_feedback = [(str(lib.home), card["uid"])]
+        _record_example_feedback(agent, "就按这个方向来")
+        after = ExampleLibrary(home)._find(card["uid"])
+        assert after is not None and after["hits"] == 1 and after["rejects"] == 1
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def test_repeatedly_rejected_card_retires_to_archive():
+    home = _home()
+    try:
+        from agent.example_library import ExampleLibrary
+
+        lib = ExampleLibrary(home)
+        assert lib.add({"id": "bad-card", "scene": "短剧封面", "problem": "没人点",
+                        "example": "满屏花字", "why": "没有视觉落点",
+                        "rejects": 3, "hits": 0, "weight": 1.2}, bucket="own")["ok"]
+
+        result = lib.retire_negative()
+
+        assert result["ok"] and result["retired"] == 1, result
+        assert not (lib.root / "own" / "bad-card.md").exists()
+        archived = lib.root / "archive" / "own-bad-card.md"
+        assert archived.exists()
+        text = archived.read_text(encoding="utf-8")
+        assert "status: retired" in text and "retired_at:" in text
+        assert all(card.get("id") != "bad-card" for card in lib.recall("短剧封面", limit=5)["cards"])
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
 def _main() -> int:
     failures = 0
     tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]

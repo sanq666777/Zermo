@@ -16,6 +16,8 @@ import threading
 import time
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
+from datetime import date, datetime
+from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from agent.i18n import t
@@ -1402,24 +1404,120 @@ def _publish_review_summary(agent: Any, actions: list[str]) -> None:
             agent.background_review_callback(t("display.review.summary_callback", summary=summary))
 
 
+_DAILY_NOTE_MAX_CHARS = 12000
+
+
+def _last_user_text(messages_snapshot: list[dict]) -> str:
+    """The newest user ask in a snapshot (what a review of this turn actually covered)."""
+    for message in reversed(messages_snapshot or []):
+        if isinstance(message, dict) and message.get("role") == "user":
+            text = " ".join(_msg_text(message).split())
+            if text:
+                return text
+    return ""
+
+
+def _daily_lines(review_text: str, messages_snapshot: list[dict]) -> list[str]:
+    """3–6 short factual lines: the review's own closing summary, else the asks."""
+    lines: list[str] = []
+    for raw in (review_text or "").splitlines():
+        line = " ".join(raw.strip().lstrip("-*# ").split())
+        if line and len(line) > 2:
+            lines.append(line[:120])
+        if len(lines) >= 6:
+            break
+    if len(lines) < 3:
+        asks = [
+            " ".join(_msg_text(message).split())[:60]
+            for message in (messages_snapshot or [])
+            if isinstance(message, dict) and message.get("role") == "user" and _msg_text(message).strip()
+        ]
+        for ask in asks[-3:]:
+            if ask and ask not in lines:
+                lines.append(ask)
+    return lines[:6]
+
+
+def _append_daily_note(messages_snapshot: list[dict], review_messages: list[dict]) -> str:
+    """Append a short note about the reviewed conversation to ``memories/daily``.
+
+    Deterministic: the review fork's closing summary is the source, with the user's asks
+    as the fallback, so this never costs a model call. Test homes and ``[测试]`` turns
+    write nothing (they must not teach the seeded identity), and a file already at the
+    12000-char ceiling stops growing instead of being trimmed.
+    """
+    try:
+        from agent.review_signals import learning_disabled
+
+        topic = _last_user_text(messages_snapshot)
+        if learning_disabled(topic):
+            return ""
+        summary = ""
+        for message in reversed(review_messages or []):
+            if isinstance(message, dict) and message.get("role") == "assistant":
+                text = _msg_text(message)
+                if text:
+                    summary = text
+                    break
+        lines = _daily_lines(summary, messages_snapshot)
+        if not lines:
+            return ""
+        from hermes_constants import get_hermes_home
+        from tools.memory_tool_store import MemoryStore
+
+        home = Path(get_hermes_home())
+        folder = home / "memories" / "daily"
+        path = folder / f"{date.today().isoformat()}.md"
+        stamp = datetime.now().strftime("%H:%M")
+        topic_hint = topic[:20]
+        block = []
+        for index, line in enumerate(lines):
+            prefix = f"- {stamp} "
+            if index == 0 and topic_hint:
+                prefix += f"{topic_hint}："
+            block.append(prefix + line)
+        text = "\n".join(block) + "\n"
+        with MemoryStore._file_lock(path):
+            try:
+                existing = path.read_text(encoding="utf-8-sig")
+            except (OSError, UnicodeDecodeError):
+                existing = ""
+            if len(existing) + len(text) > _DAILY_NOTE_MAX_CHARS:
+                return ""
+            folder.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+        return str(path)
+    except Exception as exc:
+        logger.debug("daily note skipped: %s", exc)
+        return ""
+
+
 def _run_sleep_if_due() -> None:
     """DEEP.md sleep pass after a review, throttled by ``metabolism.json``.
 
     Silent by design: it only archives/merges, never speaks into the conversation, and a
-    failure is a debug line rather than a user-facing error.
+    failure is a debug line rather than a user-facing error. A file past 90% of its cap
+    runs the pass immediately, ignoring the throttle.
     """
     try:
         from hermes_constants import get_hermes_home
+        from tools.memory_tool_store import MemoryStore
 
         from agent.memory_metabolism import MemoryMetabolism
 
-        engine = MemoryMetabolism(get_hermes_home())
-        if engine.due():
-            engine.run()
-            # Same daily pass: merge near-duplicate example/mistake cards the reviews wrote.
-            from agent.example_library import ExampleLibrary
+        home = get_hermes_home()
+        engine = MemoryMetabolism(home)
+        with MemoryStore._file_lock(engine.state_path):
+            if engine.over_high_water() or engine.due():
+                engine.run(locked=True)
+                # Same daily pass: merge near-duplicate example/mistake cards the reviews
+                # wrote, and sink cards that keep getting corrected.
+                from agent.example_library import ExampleLibrary
 
-            ExampleLibrary(get_hermes_home()).distill()
+                library = ExampleLibrary(home)
+                library.distill()
+                library.retire_negative()
     except Exception as exc:
         logger.debug("post-review sleep consolidation skipped: %s", exc)
 
@@ -1515,8 +1613,11 @@ def _run_review_in_thread(
         if st.store is not None:
             with suppress(Exception):
                 st.store.close()
-        # Housekeeping after the review: merge/archive by DEEP.md, at most once a day.
+        # Housekeeping after the review: a daily note for the reviewed turn, then
+        # merge/archive by DEEP.md (at most once a day, or at once near a cap).
         with suppress(Exception), thread_scoped_silence():
+            if st.review_messages:
+                _append_daily_note(messages_snapshot, st.review_messages)
             _run_sleep_if_due()
         # Clear the approval callback so a recycled thread-id doesn't inherit it.
         _set_thread_approval_callback(None)

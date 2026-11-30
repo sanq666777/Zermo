@@ -18,6 +18,7 @@ recall" and the memory files keep working.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import logging
@@ -258,6 +259,72 @@ def read_archive(memories_dir: Path) -> list[tuple[str, str]]:
     return out
 
 
+_DEEP_TIME_WORDS = ("以前", "那天", "上次", "之前", "很久")
+_DEEP_DATE_RE = re.compile(r"(\d{4})-(\d{2})(?:-(\d{2}))?")
+
+
+def _deep_when(stem: str) -> str:
+    """The date a compressed deep-sea file covers (``YYYY-MM-DD`` or ``YYYY-MM``)."""
+    match = _DEEP_DATE_RE.search(stem or "")
+    if not match:
+        return ""
+    year, month, day = match.group(1), match.group(2), match.group(3)
+    return f"{year}-{month}-{day or '01'}"
+
+
+def search_deep(memories_dir: Path, query: str, *, limit: int = 3,
+                exclude: Iterable[str] = ()) -> list["Recalled"]:
+    """Keyword scan over ``memories/archive/deep/*.gz`` — no index, no model call.
+
+    The deep sea is the compressed tail of the archive: easy to forget, and worth
+    dredging only when normal recall comes up empty and the person is asking about
+    something old ("以前", "上次", …), or when the model explicitly searches history.
+    A line must share enough of the query's tokens; results are labelled ``deep``.
+    """
+    if not query or not query.strip() or limit <= 0:
+        return []
+    folder = Path(memories_dir) / "archive" / "deep"
+    if not folder.is_dir():
+        return []
+    tokens = set(search_tokens(query).split())
+    if not tokens:
+        return []
+    index = MemoryIndex(Path(memories_dir))
+    cutoff = index.forget_before()
+    excluded = {split_meta(item)[0] for item in exclude if item}
+    best: dict[str, Recalled] = {}
+    for path in sorted(folder.glob("*.gz")):
+        when = _deep_when(path.stem)
+        if cutoff and when:
+            if when[:10] <= cutoff or (when.endswith("-01") and when[:7] <= cutoff[:7]):
+                continue
+        try:
+            with gzip.open(path, "rt", encoding="utf-8", errors="ignore") as handle:
+                lines = handle.readlines()
+        except (OSError, EOFError) as exc:
+            logger.debug("deep archive read failed for %s: %s", path, exc)
+            continue
+        for raw in lines:
+            line = raw.strip()
+            if not line.startswith("- "):
+                continue
+            body = re.sub(r"<!--.*?-->", "", line[2:]).strip()
+            if not body or body in excluded:
+                continue
+            matches = len(tokens & set(search_tokens(body).split()))
+            # Long queries share incidental bigrams ("无关的…" both sides); demand more
+            # of them before calling a line a hit.
+            needed = 3 if len(tokens) >= 8 else (2 if len(tokens) >= 2 else 1)
+            if matches < needed:
+                continue
+            score = matches / len(tokens)
+            existing = best.get(body)
+            if existing is None or score > existing.score:
+                best[body] = Recalled(body=body, target="deep", source="deep", status="deep",
+                                      kind="fact", when=when, score=score)
+    return sorted(best.values(), key=lambda item: item.score, reverse=True)[:limit]
+
+
 # ---------------------------------------------------------------------------
 # Index
 # ---------------------------------------------------------------------------
@@ -383,9 +450,30 @@ class MemoryIndex:
             logger.warning("memory index unavailable (%s); recall will be empty until it rebuilds", exc)
             return False
 
+    def _use_stats(self) -> dict[str, tuple[int, float]]:
+        """``body -> (use_count, last_used)`` from the index about to be replaced.
+
+        Use counts are learned behaviour, not derived from the files, so a rebuild
+        must carry them across instead of resetting every entry to zero.
+        """
+        if not self.db_path.exists():
+            return {}
+        try:
+            conn = sqlite3.connect(str(self.db_path), timeout=1.0)
+            try:
+                rows = conn.execute(
+                    "SELECT body, use_count, last_used FROM entries "
+                    "WHERE use_count > 0 OR last_used > 0").fetchall()
+            finally:
+                conn.close()
+        except sqlite3.DatabaseError:
+            return {}
+        return {str(body): (int(count or 0), float(last or 0.0)) for body, count, last in rows}
+
     def rebuild(self) -> None:
         files = self._source_files()
         rows = self._collect(files)
+        use_stats = self._use_stats()
         tmp = self.db_path.with_suffix(".db.tmp")
         if tmp.exists():
             tmp.unlink()
@@ -401,6 +489,9 @@ class MemoryIndex:
                 )
                 conn.execute("INSERT INTO fts(rowid,body,tokens) VALUES(?,?,?)",
                              (cursor.lastrowid, row["body"], search_tokens(row["body"])))
+            for body, (use_count, last_used) in use_stats.items():
+                conn.execute("UPDATE entries SET use_count=?, last_used=? WHERE body=?",
+                             (use_count, last_used, body))
             for path, (mtime, size) in self._fingerprint(files).items():
                 conn.execute("INSERT OR REPLACE INTO files(path,mtime,size) VALUES(?,?,?)",
                              (path, mtime, size))
@@ -576,5 +667,5 @@ def _read_entries(path: Path) -> list[str]:
 __all__ = [
     "ENTRY_DELIMITER", "MemoryIndex", "Recalled", "archive_entry", "archive_path",
     "covering_entry", "entry_kind", "entry_weight", "find_conflict", "is_protected", "read_archive",
-    "search_tokens", "similarity", "split_meta",
+    "search_deep", "search_tokens", "similarity", "split_meta",
 ]

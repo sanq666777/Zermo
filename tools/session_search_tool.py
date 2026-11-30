@@ -1006,6 +1006,33 @@ def _dispatch(query, role_filter, limit, persistence, current_session_id, sessio
         exclude_session_ids=_normalize_exclude_session_ids(exclude_session_ids))
 
 
+def _with_deep_archive(payload: str, query: str, home) -> str:
+    """Add compressed memory-archive hits to a discovery result, under ``deep_archive``.
+
+    ``session_search`` is the model's explicit "look at the past" call, so the deep sea
+    (gzipped daily notes and old archive months, no index) is dredged here and labelled,
+    never mixed in with what the archived conversation messages say.
+    """
+    try:
+        from agent.memory_index import search_deep
+
+        deep = search_deep(Path(home) / "memories", query, limit=3)
+        if not deep:
+            return payload
+        data = json.loads(payload)
+        if not isinstance(data, dict) or "deep_archive" in data:
+            return payload
+        data["deep_archive"] = {
+            "label": "深海",
+            "count": len(deep),
+            "note": "压缩归档里的旧记录，按关键词匹配，不是当前规则。",
+            "entries": [{"when": entry.when, "body": entry.body} for entry in deep],
+        }
+        return json.dumps(data, ensure_ascii=False)
+    except Exception:
+        return payload
+
+
 def session_search(query: str = "", role_filter: str | None = None, limit: int | None = None, db=None,
                    current_session_id: str | None = None, session_id: str | None = None, around_message_id: int | None = None,
                    window: int = 5, sort: str | None = None, profile: str | None = None, detail: str = "adaptive",
@@ -1054,10 +1081,13 @@ def session_search(query: str = "", role_filter: str | None = None, limit: int |
             scope_home = get_profile_dir(profile) if profile else get_hermes_home()
         except Exception:
             scope_home = get_hermes_home()
-        return _dispatch(query, role_filter, limit, persistence, current_session_id, session_id,
-                         around_message_id, window, sort, profile, detail,
-                         after=after, before=before, exclude_session_ids=exclude_session_ids,
-                         forget_after_ts=_forget_floor_ts(scope_home))
+        result = _dispatch(query, role_filter, limit, persistence, current_session_id, session_id,
+                           around_message_id, window, sort, profile, detail,
+                           after=after, before=before, exclude_session_ids=exclude_session_ids,
+                           forget_after_ts=_forget_floor_ts(scope_home))
+        if query.strip() and not session_id and not around_message_id:
+            result = _with_deep_archive(result, query.strip(), scope_home)
+        return result
     finally:
         _quiet(handles.close, None, "Failed to close the session_search store")
 

@@ -158,6 +158,23 @@ def test_personality_one_line_per_day():
     assert not second["success"] and "一天" in second["error"]
 
 
+def test_personality_section_caps_at_fifteen_entries():
+    home = _home()
+    _seed_files(home)
+    soul = home / "SOUL.md"
+    text = soul.read_text(encoding="utf-8")
+    text += "".join(f"- [2026-01-{index:02d}] 第{index}条成长\n" for index in range(1, 16))
+    soul.write_text(text, encoding="utf-8")
+
+    from tools.growth_tool import growth_tool
+
+    blocked = growth_tool(action="personality", content="再长一条")
+    assert not blocked["success"], blocked
+    assert "已满" in blocked["error"], blocked
+    # Nothing was written beside the full list.
+    assert "再长一条" not in soul.read_text(encoding="utf-8")
+
+
 def test_examples_and_feedback_through_growth_tool():
     home = _home()
     _seed_files(home)

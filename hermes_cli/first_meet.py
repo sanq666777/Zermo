@@ -262,11 +262,13 @@ def reset_memory(home: Path | str, *, target: str = "all",
     """Forget the person; keep identity, skills, examples and project memory.
 
     ``target`` is ``all``, ``memory`` (only ``scope=user`` entries) or ``user``
-    (only ``USER.md``). The backup is written before anything changes.
+    (only ``USER.md``). A reset makes no backup of its own: removed entries sink into
+    ``memories/archive`` (the deep sea), which is the record that matters, and the
+    pre-reset identity is deliberately not kept as another reachable copy.
     """
     home = _home(home)
     ensure_seeds(home)
-    backup = backup_identity(home, reason=reason)
+    backup = None
     archived = 0
     if target in {"all", "memory"}:
         archived += _archive_user_entries(home)
@@ -279,7 +281,7 @@ def reset_memory(home: Path | str, *, target: str = "all",
     _rebuild_index(home)
     return {
         "ok": True,
-        "backup": str(backup),
+        "backup": "",
         "archived": archived,
         "seeded": seeded,
         "shared": shared,
