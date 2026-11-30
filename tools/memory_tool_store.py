@@ -26,6 +26,16 @@ MEMORY_BLOCK_HEADERS = {
 ENTRY_DELIMITER = "\n§\n"
 
 
+def _redact_for_store(text: str) -> str:
+    """Keep this profile's .env secrets out of long-term memory, even opaque ones."""
+    try:
+        from agent.redact import redact_for_persistence
+
+        return redact_for_persistence(text)
+    except Exception:
+        return text
+
+
 def _scan_memory_content(content: str) -> Optional[str]:
     """Error string if *content* matches injection/exfil patterns. Strict scope:
     memory enters the system prompt, so a poisoned entry persists across sessions."""
@@ -293,13 +303,18 @@ class MemoryStore:
                     f"Removed from system prompt; use memory(action=remove, target='{_store_target(filename)}') "
                     f"to delete the original.]")
 
+        if self._is_shared_target("user"):
+            with suppress(Exception):
+                self._migrate_local_user()
+
         for target in ("memory", "user"):
             path = self._path_for(target)
             from hermes_constants import mkdir_under_hermes_home
 
             mkdir_under_hermes_home(path.parent)
             # Deduplicate (order-preserving, first occurrence wins).
-            entries = list(dict.fromkeys(self._read_file(path)))
+            entries = list(dict.fromkeys(
+                self._entries_at(target, path, self._read_raw_checked(path)[0])))
             self._set_entries(target, entries)
             # External writers (MCP bridges, hand edits) can exceed the cap; the limit only fires on
             # add/replace, so the oversized block would silently ride in the prompt while every later
@@ -402,9 +417,104 @@ class MemoryStore:
                     _flock(True)
 
     @staticmethod
-    def _path_for(target: str) -> Path:
+    def _shared_user_path() -> Optional[Path]:
+        """The installation-wide ``shared/USER.md`` when the shared layer exists.
+
+        The shared profile is the one and only copy of who the owner is; bots write
+        it through this store instead of keeping a local USER.md beside it.
+        """
+        try:
+            from hermes_constants import get_default_hermes_root
+
+            shared = get_default_hermes_root() / "shared"
+            return shared / "USER.md" if shared.is_dir() else None
+        except Exception:
+            return None
+
+    @classmethod
+    def _path_for(cls, target: str) -> Path:
         from tools import memory_tool  # get_memory_dir is monkeypatched there
+        if target == "user":
+            shared = cls._shared_user_path()
+            if shared is not None:
+                return shared
         return memory_tool.get_memory_dir() / ("USER.md" if target == "user" else "MEMORY.md")
+
+    @classmethod
+    def _is_shared_path(cls, path: Path) -> bool:
+        shared = cls._shared_user_path()
+        if shared is None:
+            return False
+        try:
+            return os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(shared))
+        except Exception:
+            return False
+
+    @classmethod
+    def _is_shared_target(cls, target: str) -> bool:
+        return target == "user" and cls._shared_user_path() is not None
+
+    def _decorate_shared_entry(self, content: str) -> str:
+        """``date · actor：fact`` — the marker reset uses to forget only its own rows."""
+        from agent.shared_memory import profile_entry_actor, shared_actor_label
+        from tools import memory_tool
+
+        text = (content or "").strip()
+        if not text or profile_entry_actor(text):
+            return text
+        day = time.strftime("%Y-%m-%d")
+        actor = shared_actor_label(Path(memory_tool.get_memory_dir()).parent)
+        return f"{day} · {actor}：{text}"
+
+    def _entries_at(self, target: str, path: Path, raw: str) -> list[str]:
+        if target == "user" and self._is_shared_path(path):
+            from agent.shared_memory import profile_entries
+
+            return profile_entries(raw)
+        return self._parse_entries(raw)
+
+    def _migrate_local_user(self) -> None:
+        """One-time move of a legacy local USER.md into the shared profile, then clear it.
+
+        Older installs kept each bot's observations beside its own memories; now the
+        shared file is the single copy. Safe to run on every load: an empty local file
+        (or one only holding the first-meet placeholder) is a no-op.
+        """
+        from agent.shared_memory import (
+            profile_entries, profile_entry_body, write_profile_entries)
+        from agent.memory_index import split_meta
+        from tools import memory_tool
+
+        local = memory_tool.get_memory_dir() / "USER.md"
+        shared = self._shared_user_path()
+        if shared is None or not local.is_file() or self._is_shared_path(local):
+            return
+        raw, read_ok = self._read_raw_checked(local)
+        if not read_ok:
+            return
+        entries: list[str] = []
+        for entry in self._parse_entries(raw):
+            try:
+                body = split_meta(entry)[0]
+            except Exception:
+                body = entry
+            if len(body.strip()) < 4 or "我还不知道你是谁" in body:
+                continue
+            entries.append(body.strip())
+        if not entries:
+            return
+        with self._file_lock(shared):
+            current_raw, shared_ok = self._read_raw_checked(shared)
+            if not shared_ok:
+                return
+            current = profile_entries(current_raw)
+            known = {profile_entry_body(entry) for entry in current}
+            added = [self._decorate_shared_entry(entry) for entry in entries
+                     if profile_entry_body(entry) not in known]
+            if added:
+                atomic_write_text(shared, write_profile_entries(current_raw, current + added),
+                                  tmp_prefix=".mem_")
+            atomic_write_text(local, "")
 
     def _entries_for(self, target: str) -> list[str]:
         return self.user_entries if target == "user" else self.memory_entries
@@ -520,7 +630,8 @@ class MemoryStore:
             from agent.memory_index import split_meta
 
             before = list(dict.fromkeys(
-                body for body in (split_meta(entry)[0] for entry in self._parse_entries(raw))
+                body for body in (split_meta(entry)[0]
+                                  for entry in self._entries_at(target, path, raw))
                 if body))
             self._set_entries(target, before)
             FAILURE_CLASS.set("other")  # read below: only this closure's refusal counts
@@ -563,7 +674,12 @@ class MemoryStore:
 
         from agent.memory_index import MemoryIndex, archive_entry
 
-        memories = self._path_for(target).parent
+        path = self._path_for(target)
+        if self._is_shared_path(path):
+            # One shared copy: it is not this profile's memory, so it gets no per-profile
+            # archive/index rows (the shared layer keeps its own audit trail).
+            return
+        memories = path.parent
         archived: set[str] = set()
 
         def _archive(entry: Any, reason: str, superseded_by: str = "") -> None:
@@ -592,11 +708,14 @@ class MemoryStore:
 
     def add(self, target: str, content: str) -> dict[str, Any]:
         """Append a new entry. Returns error if it would exceed the char limit."""
-        content = content.strip()
+        content = _redact_for_store(content.strip())
         if not content:
             return _error("Content cannot be empty.", "missing_content")
         if scan_error := _scan_memory_content(content):
             return _error(scan_error, "scan_blocked")
+        shared = self._is_shared_target(target)
+        if shared:
+            content = self._decorate_shared_entry(content)
         # The entry text stays plain; its metadata comment rides in ``_meta_by_body``
         # and the write path re-attaches it (scope=user is what a reset archives).
         from agent.memory_index import split_meta
@@ -614,6 +733,18 @@ class MemoryStore:
         def _add(entries, limit):
             if content in entries:
                 return self._success_response(target, "Entry already exists (no duplicate added).")
+            if shared:
+                from agent.shared_memory import profile_entry_body
+
+                # Shared entries carry ``date · actor（kind）：`` markers that differ per
+                # writer. Duplicates and near-duplicates are judged on the fact text alone.
+                lookup = [profile_entry_body(entry) for entry in entries]
+                new_text = profile_entry_body(content)
+                if new_text in lookup:
+                    return self._success_response(
+                        target, "Entry already exists (no duplicate added).")
+            else:
+                lookup, new_text = entries, content
             # Conflict resolution: a corrected fact replaces the old wording instead of
             # sitting beside it. Near-identical wording is updated in place; the old line
             # goes to memories/archive/YYYY-MM.md with a reason.
@@ -622,16 +753,17 @@ class MemoryStore:
                 from agent.memory_index import covering_entry, find_conflict
 
                 # A narrower restatement of something already stored adds nothing.
-                if covering_entry(entries, content):
+                if covering_entry(lookup, new_text):
                     return self._success_response(
                         target, "A fuller entry already covers this (nothing new written).")
-                conflict = find_conflict(entries, content)
+                conflict = find_conflict(lookup, new_text)
             if conflict:
+                actual = entries[conflict["index"]] if shared else conflict["entry"]
                 if conflict["blocked"]:
                     return _error(
                         f"This entry conflicts with a protected memory ('{conflict['entry'][:80]}'). "
                         "Use memory(action='replace', old_text=<that entry>) to change the settled core deliberately.",
-                        "conflict", matched_entry=conflict["entry"])
+                        "conflict", matched_entry=actual)
                 replaced = entries[: conflict["index"]] + [content] + entries[conflict["index"] + 1:]
                 if len(ENTRY_DELIMITER.join(replaced)) > limit:
                     return self._failure_with_entries(target, (
@@ -639,7 +771,7 @@ class MemoryStore:
                         f"put memory at {len(ENTRY_DELIMITER.join(replaced)):,}/{limit:,} chars. Shorten it or "
                         "remove other stale entries in the same batch."))
                 return replaced, "Entry superseded an outdated near-duplicate (old wording archived).", {
-                    "_archive": [(conflict["entry"], "superseded", content)]}
+                    "_archive": [(actual, "superseded", content)]}
             if len(ENTRY_DELIMITER.join(entries + [content])) > limit:
                 return self._add_overflow(target, content, limit)
             return entries + [content], "Entry added."
@@ -652,13 +784,15 @@ class MemoryStore:
         """Find the entry containing old_text (whole-entry exact match first) and
         replace the WHOLE entry with new_content — old_text only locates the entry;
         the matched span is not spliced into it."""
-        new_content = new_content.strip()
+        new_content = _redact_for_store(new_content.strip())
         if not old_text.strip():
             return _error("old_text cannot be empty.", "missing_old_text")
         if not new_content:
             return _error("new_content cannot be empty. Use 'remove' to delete entries.", "missing_content")
         if scan_error := _scan_memory_content(new_content):
             return _error(scan_error, "scan_blocked")
+        if self._is_shared_target(target):
+            new_content = self._decorate_shared_entry(new_content)
         return self._edit(target, old_text.strip(), new_content, matched_entry)
 
     def patch(self, target: str, old_text: str, new_text: str,
@@ -672,7 +806,7 @@ class MemoryStore:
         if new_text is None or not str(new_text).strip():
             return _error(f"new_text cannot be empty. {PATCH_DROP_HINT}", "missing_content")
         # The span keeps its whitespace: it is part of the text being replaced ("tea " -> "coffee ").
-        return self._patch(target, old_text, str(new_text), matched_entry)
+        return self._patch(target, old_text, _redact_for_store(str(new_text)), matched_entry)
 
     def _patch(self, target: str, old_text: str, new_text: str,
                matched_entry: Optional[str] = None) -> dict[str, Any]:
@@ -750,7 +884,8 @@ class MemoryStore:
 
     @staticmethod
     def _apply_batch_op(working: list[str], act: str, content: str, old_text: str, pos: str,
-                        matched_entry: Optional[str] = None) -> tuple[Optional[str], Any, str, Optional[str]]:
+                        matched_entry: Optional[str] = None, *,
+                        shared: bool = False) -> tuple[Optional[str], Any, str, Optional[str]]:
         """Apply one batch op to *working*; return ``(error message, previous content, failure class,
         patched entry)`` — on a zero-match error the second value is that op's ``closest_entries``
         instead, and the fourth is the entry a patch produced (None for every other op).
@@ -761,7 +896,11 @@ class MemoryStore:
         if act == "add":
             if not content:
                 return f"{pos}: content is required.", None, "missing_content", None
-            if content not in working:  # idempotent -- skip duplicate, don't fail the batch
+            if shared:
+                from agent.shared_memory import profile_entry_body
+                if profile_entry_body(content) not in [profile_entry_body(e) for e in working]:
+                    working.append(content)
+            elif content not in working:  # idempotent -- skip duplicate, don't fail the batch
                 working.append(content)
             return None, None, "none", None
         if act not in ("replace", "remove", "patch"):
@@ -816,7 +955,17 @@ class MemoryStore:
             return target_error
         if not operations:
             return _error("operations list is empty.", "invalid_args")
-        ops = [op or {} for op in operations]
+        ops = [dict(op) if isinstance(op, dict) else {} for op in operations]
+        for op in ops:
+            if op.get("action") in {"add", "replace", "patch"}:
+                for key in ("content", "new_text"):
+                    if isinstance(op.get(key), str) and op.get(key):
+                        op[key] = _redact_for_store(op[key])
+        shared = self._is_shared_target(target)
+        if shared:
+            for op in ops:
+                if op.get("action") in {"add", "replace"} and op.get("content"):
+                    op["content"] = self._decorate_shared_entry(op["content"])
         # Scan every add/replace content BEFORE touching disk -- one poisoned op rejects the batch.
         for i, op in enumerate(ops):
             scan_error = op.get("action") in {"add", "replace"} and op.get("content") and _scan_memory_content(op["content"])
@@ -834,7 +983,7 @@ class MemoryStore:
                     content, old_text = content.strip(), old_text.strip()
                 msg, previous_content, failure_class, after = self._apply_batch_op(
                     working, act, content, old_text, f"Operation {i + 1} ({act or 'unknown'})",
-                    op.get("matched_entry"))
+                    op.get("matched_entry"), shared=shared)
                 if msg:  # a failed op's second value is its closest_entries (or None)
                     return self._batch_failure(target, msg, failure_class, closest_entries=previous_content)
                 matched.append(previous_content)
@@ -949,6 +1098,9 @@ class MemoryStore:
         hold ``_file_lock`` (via ``_mutate``): a bare write from an earlier snapshot
         drops concurrent entries (#119668). Every entry is written with its
         ``<!-- mem ... -->`` comment attached (metadata is internal, not an entry)."""
+        if self._is_shared_path(path):
+            self._write_shared_profile(path, entries)
+            return
         target = _store_target(path.name)
         annotated: list[str] = []
         for entry in entries:
@@ -977,6 +1129,18 @@ class MemoryStore:
         except OSError as e:
             raise RuntimeError(f"Failed to write memory file {path}: {e}")
 
+    def _write_shared_profile(self, path: Path, entries: list[str]) -> None:
+        """Rewrite the shared profile's 相处积累 bullets; the rest of the file is untouched."""
+        from agent.shared_memory import write_profile_entries
+
+        raw, read_ok = self._read_raw_checked(path)
+        if not read_ok:
+            raise RuntimeError(f"Failed to read shared profile {path}")
+        try:
+            atomic_write_text(path, write_profile_entries(raw, entries), tmp_prefix=".mem_")
+        except OSError as e:
+            raise RuntimeError(f"Failed to write shared profile {path}: {e}")
+
     def _has_oversized_entry(self, target: str, raw: str) -> bool:
         """True when one entry in *raw* is longer than the whole-file limit. A tool write
         never produces one, so it is free-form text appended without delimiters, or an entry
@@ -984,12 +1148,13 @@ class MemoryStore:
         empty entries, padding) are NOT drift: parsing only strips whitespace, so the flush
         loses nothing but whitespace, and refusing there blocked every replace/remove on a
         hand-formatted file for good (#107270)."""
+        path = self._path_for(target)
         try:
             from agent.memory_index import split_meta
 
-            entries = [split_meta(entry)[0] for entry in self._parse_entries(raw)]
+            entries = [split_meta(entry)[0] for entry in self._entries_at(target, path, raw)]
         except Exception:
-            entries = self._parse_entries(raw)
+            entries = self._entries_at(target, path, raw)
         return max(map(len, entries), default=0) > self._char_limit(target)
 
     def _drift_backup(self, target: str, raw: str) -> str:

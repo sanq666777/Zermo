@@ -523,8 +523,9 @@ _MEMORY_ROUTING_BLOCK = (
 _GROWTH_REVIEW_BLOCK = (
     "**Writing / personality / examples** (growth_manage):\n"
     "  • WRITING (`action='writing'`): when the user corrected tone, structure, length or "
-    "phrasing, record ONE concrete rule in their words — not a narrative of the exchange. "
-    "Use `old_text` to fix an existing line instead of appending a competing one.\n"
+    "phrasing, save it as a writing mistake card — `content` is the wording that replaced it "
+    "(in their words, not a narrative), `old_text` is the wording they rejected. It lands in "
+    "examples/mistakes; WRITING.md is the person's own prose and is never appended to.\n"
     "  • PERSONALITY (`action='personality'`): when a durable lesson about how you should "
     "behave emerged (not a task fact), add at most ONE line. The tool refuses a second line "
     "on the same day.\n"
@@ -1453,7 +1454,9 @@ def _run_review_fork(
 
 
 def _publish_review_summary(agent: Any, actions: list[str]) -> None:
-    summary = " · ".join(dict.fromkeys(actions))
+    from agent.redact import redact_for_persistence
+
+    summary = redact_for_persistence(" · ".join(dict.fromkeys(actions)))
     agent._safe_print(t("display.review.summary_cli", summary=summary))
     if agent.background_review_callback:
         with suppress(Exception):
@@ -1518,6 +1521,11 @@ def _append_daily_note(messages_snapshot: list[dict], review_messages: list[dict
         lines = _daily_lines(summary, messages_snapshot)
         if not lines:
             return ""
+        # A value typed into a secret card must not settle into the daily note.
+        from agent.redact import redact_for_persistence
+
+        topic = redact_for_persistence(topic)
+        lines = [redact_for_persistence(line) for line in lines]
         from hermes_constants import get_hermes_home
         from tools.memory_tool_store import MemoryStore
 

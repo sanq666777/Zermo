@@ -513,8 +513,12 @@ def test_coding_prompt_orders_shared_context_before_workspace(monkeypatch):
         "this one. Do not modify another profile's skills/plugins/cron/memories "
         "unless the user explicitly directs you to."
     )
-    expected = "\n\n".join((
+    from agent.prompt_builder import CONSTITUTION, PREMISE_CHECK_GUIDANCE
+
+    expected_prefix = "\n\n".join((
         "IDENTITY",
+        CONSTITUTION,
+        PREMISE_CHECK_GUIDANCE,
         "HELP",
         "STEER",
         "CODING_STABLE",
@@ -522,9 +526,9 @@ def test_coding_prompt_orders_shared_context_before_workspace(monkeypatch):
         "CONTEXT_FILES",
         "WORKSPACE",
         "Operator instructions (from config):\nOPERATOR",
-        expected_profile,
-        "Conversation started: Friday, January 02, 2026",
     ))
+    expected_static = "\n\n".join((
+        "IDENTITY", CONSTITUTION, PREMISE_CHECK_GUIDANCE, "HELP", "STEER", "CODING_STABLE"))
 
     with (
         patch("agent.prompt_builder.load_soul_md", return_value=""),
@@ -543,8 +547,12 @@ def test_coding_prompt_orders_shared_context_before_workspace(monkeypatch):
     ):
         prompt = build_system_prompt(agent, system_message="SYSTEM_MESSAGE")
 
-    assert prompt == expected
-    assert agent._cached_system_prompt_static == "\n\n".join(expected.split("\n\n")[:4])
+    assert prompt.startswith(expected_prefix + "\n\n")
+    # The shared layer (roster, notes, rules) follows the coding workspace block, and the
+    # profile/activeness footer still closes the prompt.
+    assert prompt.index("WORKSPACE") < prompt.index("## 共享记忆") < prompt.index(expected_profile)
+    assert prompt.rstrip().endswith("Conversation started: Friday, January 02, 2026")
+    assert agent._cached_system_prompt_static == expected_static
 
 
 class TestTelegramRichMessagesHint:

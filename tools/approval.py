@@ -16,6 +16,7 @@ import hashlib
 import importlib
 import logging
 import os
+import re
 import threading
 from typing import Any, Iterable, Optional
 
@@ -783,18 +784,70 @@ def _unattended_contexts() -> list[_Unattended]:
     return contexts
 
 
+_PROTECTED_PATH_WRITE_KEY = "protected path write"
+_WRITE_OPERATION_RE = re.compile(
+    r"(?:>>?(?!>)|(?<![\w-])(?:set-content|out-file|add-content|remove-item|remove-[a-z]+|del|erase|"
+    r"rmdir|rm|mv|move|cp|copy|xcopy|robocopy|tee)(?![\w-]))", re.IGNORECASE)
+_HARD_WRITE_PATHS = (r"d:\alma", r"d:\gg插件")
+
+
+def _protected_write_target(command: str) -> str:
+    """Label of a read-only / other-bot location named together with a write operation, else "".
+
+    Covers ``D:\\Alma`` and ``D:\\gg插件`` (read-only by the owner's rule) and any other
+    profile's directory: seeing one beside a redirect or a copy/remove verb asks the person
+    before the command runs, even though the generic dangerous-pattern table would not.
+    """
+    text = (command or "").replace("\\", "/").lower()
+    if not _WRITE_OPERATION_RE.search(text):
+        return ""
+    for hard in _HARD_WRITE_PATHS:
+        if hard.replace("\\", "/") in text:
+            return "只读目录" if "alma" in hard else "插件目录"
+    try:
+        from hermes_constants import get_default_hermes_root, get_hermes_home
+
+        base = get_default_hermes_root()
+        home = os.path.normcase(str(get_hermes_home()))
+        profiles = base / "profiles"
+        for profile in (profiles.iterdir() if profiles.is_dir() else []):
+            if not (profile.is_dir() and not profile.name.startswith(".")):
+                continue
+            if os.path.normcase(str(profile)) == home:
+                continue
+            needle = f"/profiles/{profile.name}".lower()
+            if needle in text:
+                return f"另一个机器人的目录（{profile.name}）"
+    except Exception:
+        return ""
+    return ""
+
+
+def _protected_path_write_description(command: str) -> str:
+    target = _protected_write_target(command)
+    if not target:
+        return ""
+    return (f"write to {target}. This location is read-only or belongs to another bot; "
+            "confirm before anything is written, moved, or deleted there.")
+
+
 def _command_findings(command: str) -> list[tuple[str, str]]:
     """``[(pattern_key, description)]`` that each need their own consent; empty when clean. The first
     match plus every content-level rule (credential upload, invisible Unicode), so an approved
     pipe-to-shell cannot wave through the credential upload in the same command; overlapping verb
     rules keep the first key only. A command the hardline scan could not read to the end also
-    carries the scan-incomplete finding, so a remembered grant for its first match cannot run it."""
+    carries the scan-incomplete finding, so a remembered grant for its first match cannot run it.
+    A write aimed at a read-only or other-bot location needs consent even when no dangerous
+    pattern matched."""
     is_dangerous, pattern_key, description = detect_dangerous_command(command)
-    if not is_dangerous:
-        return []
-    findings = [(pattern_key, description)] + [
-        (key, key) for key in detect_content_rule_keys(command) if key != pattern_key]
-    if pattern_key != _SCAN_INCOMPLETE_DESCRIPTION and hardline_scan_incomplete(command):
+    findings: list[tuple[str, str]] = []
+    if is_dangerous:
+        findings.append((pattern_key, description))
+        findings += [(key, key) for key in detect_content_rule_keys(command) if key != pattern_key]
+    if protected := _protected_path_write_description(command):
+        findings.append((_PROTECTED_PATH_WRITE_KEY, protected))
+    if (is_dangerous and pattern_key != _SCAN_INCOMPLETE_DESCRIPTION
+            and hardline_scan_incomplete(command)):
         findings.append((_SCAN_INCOMPLETE_DESCRIPTION, _SCAN_INCOMPLETE_DESCRIPTION))
     return findings
 
@@ -1526,10 +1579,15 @@ def check_execute_code_guard(code: str, env_type: str, has_host_access: bool = F
     session_key = get_current_session_key()
     # Built only past the early-return gates so common paths don't copy a potentially-large script into this string.
     command = f"execute_code <<'PY'\n{code}\nPY"
+    pattern_keys = [pattern_key]
+    if protected := _protected_path_write_description(code):
+        description = f"{description}\n\n{protected}"
+        pattern_keys.append(_PROTECTED_PATH_WRITE_KEY)
 
     # Without this, "Approve session" / "Always" choices are stored but never
-    # consulted, so every execute_code call re-prompts (#39275).
-    if is_approved(session_key, pattern_key):
+    # consulted, so every execute_code call re-prompts (#39275). A protected-path write
+    # needs its own consent, so the generic grant alone does not cover it.
+    if all(is_approved(session_key, key) for key in pattern_keys):
         return _approved()
 
     # Smart mode: an APPROVE only suppresses the redundant whole-script prompt; the per-call terminal() guards still
@@ -1538,7 +1596,7 @@ def check_execute_code_guard(code: str, env_type: str, has_host_access: bool = F
     from agent.redact import redact_approval_display
     return _human_decision(
         _EXECUTE_CODE_GATE, command=command, description=description, pattern_key=pattern_key,
-        pattern_keys=[pattern_key], session_key=session_key,
+        pattern_keys=pattern_keys, session_key=session_key,
         approval_callback=approval_callback, is_cli=is_cli, is_gateway=is_gateway, is_ask=is_ask,
         smart=approval_mode == "smart",
         pending_body=lambda: f"**Code:**\n```python\n{redact_approval_display(code)}\n```",

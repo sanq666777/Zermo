@@ -235,25 +235,7 @@ def memory_tool(action: str | None = None, target: str = "memory", content: str 
         FAILURE_CLASS.reset(token)
     from hermes_cli.observability.shared_metrics_loop import record_builtin_memory_call
     record_builtin_memory_call(action, operations, outcome=outcome, failure_class=failure_class)
-    if outcome == "success" and target == "user":
-        _sync_shared_profile()
     return result
-
-
-def _sync_shared_profile() -> None:
-    """Zero's USER.md is the source the shared profile accumulates from.
-
-    Only the default bot feeds the shared profile; a named bot's local USER.md stays
-    local. No shared directory yet (fresh/test home) means there is nothing to sync.
-    """
-    try:
-        from agent.shared_memory import SharedMemory
-        memory = SharedMemory()
-        if memory.actor != "default" or not memory.directory.is_dir():
-            return
-        memory.sync_profile_from_memory()
-    except Exception as exc:
-        logger.debug("Could not sync shared profile from USER.md: %s", exc)
 
 
 def _applied(result: dict[str, Any]) -> tuple[str, str]:

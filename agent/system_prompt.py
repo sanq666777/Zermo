@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from agent.delegation_context import owned_kanban_task
 from agent.prompt_cache_scope import conversation_id
 from agent.prompt_builder import (
-    DEFAULT_AGENT_IDENTITY, EXECUTION_GUIDANCE_MODELS, GOOGLE_MODEL_OPERATIONAL_GUIDANCE,
+    CONSTITUTION, DEFAULT_AGENT_IDENTITY, EXECUTION_GUIDANCE_MODELS, GOOGLE_MODEL_OPERATIONAL_GUIDANCE,
     HERMES_AGENT_HELP_GUIDANCE, HERMES_AGENT_HELP_GUIDANCE_NO_SKILLS, KANBAN_GUIDANCE,
     PARALLEL_TOOL_CALL_GUIDANCE, PLATFORM_HINTS, PREMISE_CHECK_GUIDANCE, SESSION_SEARCH_GUIDANCE,
     SKILLS_GUIDANCE, STEER_CHANNEL_NOTE, TASK_COMPLETION_GUIDANCE, TELEGRAM_RICH_MESSAGES_HINT,
@@ -567,6 +567,24 @@ def _load_writing_md(agent: Any) -> Optional[str]:
         return None
 
 
+def _shared_user_profile_block(agent: Any) -> str:
+    """The shared owner profile as the prompt's USER block; "" when there is no shared layer."""
+    try:
+        from agent.shared_memory import SharedMemory
+
+        shared = SharedMemory(actor_home=_agent_home(agent) or get_hermes_home())
+        if not shared.directory.is_dir():
+            return ""
+        text = shared.user_prompt_text(limit=2500)
+        if not text:
+            return ""
+        sep = "═" * 46
+        return f"{sep}\n主人画像（共享正本 · 所有机器人共用）\n{sep}\n{text}"
+    except Exception as exc:
+        logger.debug("Could not load shared user profile: %s", exc)
+        return ""
+
+
 def _memory_parts(agent: Any) -> list[str]:
     """Built-in memory/WRITING/USER.md blocks plus the external provider block (gated on
     the same check ``inject_memory_provider_tools`` uses, so we never advertise
@@ -581,11 +599,15 @@ def _memory_parts(agent: Any) -> list[str]:
         if writing:
             parts.append("## 写作与表达\n" + writing)
         if agent._user_profile_enabled:
-            block = agent._memory_store.format_for_system_prompt("user")
+            # One shared copy of who the owner is: the prompt reads the shared profile
+            # directly (the store writes there too). A legacy home without a shared
+            # layer falls back to its own USER.md snapshot.
+            block = _shared_user_profile_block(agent) or agent._memory_store.format_for_system_prompt("user")
             if block:
                 parts.append(block)
-    # One file-level shared memory for every bot in this installation: the accumulated
-    # user profile, the roster (who does what), coordination notes and shared rules.
+    # One file-level shared memory for every bot in this installation: the roster
+    # (who does what), coordination notes and shared rules (the owner profile is the
+    # USER block above, so it is not repeated here).
     try:
         from agent.shared_memory import SharedMemory
         shared_block = SharedMemory(actor_home=_agent_home(agent) or get_hermes_home()).context_text()
@@ -818,8 +840,9 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
     _ctx_len = _cc_len if isinstance(_cc_len, int) and _cc_len > 0 else None
     # ── Stable tier ────────────────────────────────────────────────
     stable_parts, _soul_loaded = _identity_parts(agent, _ctx_len)
-    # Core integrity rule: code-owned, unconditional, and placed immediately after the
-    # identity so every profile and surface carries it (SOUL.md cannot remove it).
+    # The constitution and the premise check are code-owned and unconditional, placed right
+    # after the identity so every profile and surface carries them (SOUL.md cannot remove them).
+    stable_parts.append(CONSTITUTION)
     stable_parts.append(PREMISE_CHECK_GUIDANCE)
     # The skill_view() pointer dangles without skill tools OR without the
     # hermes-agent skill installed, so the variant is chosen after the skills

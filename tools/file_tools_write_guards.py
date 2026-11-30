@@ -115,6 +115,28 @@ def _same_existing_file(path: str, other: str) -> bool:
         return False
 
 
+def _is_installed_prompt_builder(path: str) -> bool:
+    """The running install's ``agent/prompt_builder.py`` — where the constitution lives.
+
+    The constitution and the premise check are code-owned; a tool write to this file
+    would let one turn rewrite the floor every later turn stands on.
+    """
+    try:
+        from hermes_constants import _INSTALL_ROOT
+
+        target = Path(path).resolve()
+        root = Path(_INSTALL_ROOT).resolve()
+    except Exception:
+        return False
+    if target.name != "prompt_builder.py" or target.parent.name != "agent":
+        return False
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return False
+    return True
+
+
 def _check_sensitive_path(filepath: str, task_id: str = "default") -> str | None:
     """Return an error message if the path targets a sensitive system location."""
     # NT/device-namespace guard on the RAW string, BEFORE the task-base join:
@@ -148,6 +170,11 @@ def _check_sensitive_path(filepath: str, task_id: str = "default") -> str | None
             f"Refusing to write to Hermes config file: {filepath}\n"
             "Agent cannot modify security-sensitive configuration. "
             "Edit ~/.hermes/config.yaml directly or use 'hermes config' instead.")
+    if any(_is_installed_prompt_builder(c) for c in candidates):
+        return (
+            f"Refusing to write to the installed agent's prompt_builder.py: {filepath}\n"
+            "The constitution and premise rules are code-owned and cannot be edited through "
+            "file tools. Change the source tree and rebuild instead.")
     # Bots may only write their OWN profile. The shared layer is written through the
     # shared_memory tool, and another bot's / the person's memory is never cross-editable.
     try:

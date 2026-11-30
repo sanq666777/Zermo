@@ -1,4 +1,4 @@
-"""Self-growth writes: WRITING.md corrections, SOUL.md lessons, example/mistake cards.
+"""Self-growth writes: writing corrections as mistake cards, SOUL.md lessons, example cards.
 
 The background review fork is the main caller, but the agent may also use it when the
 user explicitly asks it to remember a style rule or save an example. All writes are
@@ -21,26 +21,24 @@ from tools.registry import registry
 
 logger = logging.getLogger(__name__)
 
-_WRITING_HEADING = "## 实战区"
 _SOUL_HEADING = "## 长出来的东西"
 _SOUL_MAX_ENTRIES = 15
-_PLACEHOLDER_RE = re.compile(r"^\s*[（(]还没有实战修正|^\s*[（(]暂无")
 
 GROWTH_SCHEMA = {
     "name": "growth_manage",
     "description": (
-        "Record durable self-growth from a conversation: a writing/expression correction in "
-        "WRITING.md, one personality lesson in SOUL.md, or an example/mistake card. Use it only "
-        "when the exchange actually taught something that should change future behavior — not "
-        "for one-off task facts (use memory for those)."
+        "Record durable self-growth from a conversation: a writing/expression correction as a "
+        "mistake card, one personality lesson in SOUL.md, or an example card. Use it only when "
+        "the exchange actually taught something that should change future behavior — not for "
+        "one-off task facts (use memory for those)."
     ),
     "parameters": {
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": [
                 "writing", "personality", "example", "example_feedback", "examples_recall", "status"]},
-            "content": {"type": "string", "description": "writing/personality: one concrete rule or lesson"},
-            "old_text": {"type": "string", "description": "writing: existing line to replace, if correcting one"},
+            "content": {"type": "string", "description": "writing: the corrected wording; personality: one concrete lesson"},
+            "old_text": {"type": "string", "description": "writing: the wording the user rejected, if any"},
             "bucket": {"type": "string", "enum": ["own", "mistakes"], "default": "own"},
             "domain": {"type": "string"},
             "scene": {"type": "string"},
@@ -125,57 +123,36 @@ def _section_bounds(lines: list[str], heading: str) -> tuple[int, int]:
 
 
 def _write_writing(home: Path, content: str, old_text: str) -> dict[str, Any]:
+    """A corrected piece of writing becomes a mistake card, not another WRITING.md line.
+
+    WRITING.md is the person's own prose handbook: the review never appends to it.
+    The correction is what a future turn needs — the rejected wording beside the
+    wording that replaced it, with why it was changed.
+    """
+    from agent.example_library import ExampleLibrary
+
     content = (content or "").strip()
     if not content:
-        return {"success": False, "error": "writing 需要一个具体规则（content）。"}
+        return {"success": False, "error": "writing 需要改完的写法（content）。"}
     if threat := _scan(content):
         return {"success": False, "error": f"内容被安全扫描拦下：{threat}"}
-    path = home / "WRITING.md"
-    text = path.read_text(encoding="utf-8-sig") if path.exists() else (
-        "# 写作与表达手册\n\n## 写作心法（散文）\n\n把话说得像自己在想事情，而不是在交作业。\n\n"
-        "## 实战区\n\n")
-    _backup(home, path)
-    stamp = date.today().isoformat()
-    line = content if content.startswith("- ") else f"- [{stamp}] {content}"
-    if not old_text:
-        # A repeated review pass must not append the same rule again.
-        lines = text.splitlines()
-        start, end = _section_bounds(lines, _WRITING_HEADING)
-        section = "\n".join(lines[start + 1:end]) if start >= 0 else ""
-        bare = content[2:].strip() if content.startswith("- ") else content
-        if bare and bare in section:
-            return {"success": True, "kind": "writing", "preview": _clip(content), "duplicate": True}
-    if old_text:
-        # Corrections may only touch the 实战区 section; the prose 心法 is the person's
-        # own writing and must not be rewritten by a review pass.
-        lines = text.splitlines()
-        start, end = _section_bounds(lines, _WRITING_HEADING)
-        section = "\n".join(lines[start + 1:end]) if start >= 0 else ""
-        if start < 0 or section.count(old_text) != 1:
-            return {"success": False, "error": (
-                "old_text 必须原样匹配且只出现在「实战区」一节里；请先读 WRITING.md 再改，"
-                "写作心法（散文）不通过这个工具修改。")}
-        lines[start + 1:end] = section.replace(old_text, line, 1).splitlines()
-        text = "\n".join(lines).rstrip() + "\n"
-    else:
-        lines = text.splitlines()
-        start, end = _section_bounds(lines, _WRITING_HEADING)
-        if start < 0:
-            lines.extend(["", _WRITING_HEADING, "", line])
-        else:
-            body = [ln for ln in lines[start + 1:end] if not _PLACEHOLDER_RE.match(ln)]
-            while body and not body[-1].strip():
-                body.pop()
-            if body:
-                body.append(line)
-            else:
-                body = ["", line, ""]
-            if end == len(lines):
-                body.append("")
-            lines[start + 1:end] = body
-        text = "\n".join(lines).rstrip() + "\n"
-    _atomic_write(path, text)
-    return {"success": True, "kind": "writing", "preview": _clip(content)}
+    rejected = (old_text or "").strip()
+    card = {
+        "domain": "writing",
+        "scene": "写作与表达",
+        "problem": "原来的表达被主人改过",
+        "anti": rejected,
+        "example": content,
+        # Prose, not an instruction: what changed and which version now reads better.
+        "why": (f"主人把「{_clip(rejected, 120)}」改成了正例；同类表达以后按正例写。"
+                if rejected else "主人指出原来的表达不合适；正例是改完的写法，同类表达按它来。"),
+    }
+    result = ExampleLibrary(home).add(card, bucket="mistakes")
+    if not result.get("ok"):
+        return {"success": False, "error": result.get("error", "写作纠错卡写入失败。")}
+    return {"success": True, "kind": "writing", "preview": _clip(content),
+            "card": result.get("id"), "path": result.get("path"),
+            "duplicate": result.get("duplicate", False)}
 
 
 def _write_personality(home: Path, content: str) -> dict[str, Any]:

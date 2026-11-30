@@ -392,6 +392,18 @@ TASK_COMPLETION_GUIDANCE = (
     "produce. Reporting a blocker honestly is always better than inventing a result."
 )
 
+# The constitution: five prose clauses, code-owned and unconditional. They are the floor every
+# profile and surface stands on — SOUL.md, RULES.md and a review pass cannot loosen them, and no
+# tool write can reach this file (see tools/file_tools_write_guards._check_sensitive_path).
+CONSTITUTION = (
+    "# 底线\n"
+    "主人是这里唯一的最高权力：规矩由主人定，机器人不替主人改边界，也不替别的机器人做主。"
+    "机器人之间不互相修改记忆、规矩和档案；要改，先告诉主人，由主人决定。"
+    "账号、密码、Cookie、Token、API Key 这些秘密不进记忆、不进共享文件、不进回复（聊天、记忆和日志里只留名字，值走密码卡），需要用时让主人在密码卡里填。"
+    "对外的动作——发布、发送、删除、动别人的东西——先拿给主人确认；练习和测试只跑 dryRun，不碰真实账号。"
+    "拿不准是不是越权、是不是真发、是不是主人的意思时，停下来问一句，不要先做完再解释。"
+)
+
 # Core integrity rule (ALL models, unconditional): never launder a wrong instruction into a
 # plausible-looking answer. The user's premise can itself be mistaken — a miscount, figures that
 # cannot both be true, a false claim — and silently complying makes the error worse. This ships in

@@ -53,8 +53,7 @@ def _home() -> Path:
 def _seed_files(home: Path) -> None:
     home.mkdir(parents=True, exist_ok=True)
     (home / "WRITING.md").write_text(
-        "# 写作与表达手册\n\n## 写作心法（散文）\n\n把话说得像自己在想事情。\n\n"
-        "## 实战区\n\n（还没有实战修正）\n", encoding="utf-8")
+        "# 写作与表达手册\n\n## 写作心法（散文）\n\n把话说得像自己在想事情。\n", encoding="utf-8")
     (home / "SOUL.md").write_text(
         "# SOUL\n\n## 我是谁\n\n一个安静但锋利的人。\n\n## 长出来的东西\n\n", encoding="utf-8")
 
@@ -117,30 +116,29 @@ def test_mirror_skips_fork_when_gate_says_no():
     assert len(agent.spawned) == 1 and agent.spawned[0]["review_memory"] is True
 
 
-def test_writing_tool_appends_replaces_and_backs_up():
+def test_writing_correction_becomes_a_mistake_card_not_a_writing_line():
     home = _home()
     _seed_files(home)
     from tools.growth_tool import growth_tool
 
-    result = growth_tool(action="writing", content="封面字压右下，只留两个字")
+    before = (home / "WRITING.md").read_text(encoding="utf-8")
+    result = growth_tool(action="writing", content="封面只留两个字，压右下角",
+                         old_text="封面字压右下")
     assert result["success"], result
-    text = (home / "WRITING.md").read_text(encoding="utf-8")
-    assert "还没有实战修正" not in text
-    line = [ln for ln in text.splitlines() if "封面字压右下" in ln]
-    assert len(line) == 1 and line[0].startswith("- [20")
-    assert "## 实战区" in text and text.index("## 实战区") < text.index(line[0])
+    assert (home / "WRITING.md").read_text(encoding="utf-8") == before
 
-    repeat = growth_tool(action="writing", content="封面字压右下，只留两个字")
+    cards = list((home / "examples" / "mistakes").glob("*.md"))
+    assert len(cards) == 1, cards
+    text = cards[0].read_text(encoding="utf-8")
+    assert "domain: writing" in text
+    assert "## 反例：封面字压右下" in text
+    assert "## 正例：封面只留两个字，压右下角" in text
+    assert "## 为什么：" in text and "必须" not in text
+
+    repeat = growth_tool(action="writing", content="封面只留两个字，压右下角",
+                         old_text="封面字压右下")
     assert repeat["success"] and repeat.get("duplicate") is True, repeat
-    assert (home / "WRITING.md").read_text(encoding="utf-8").count("封面字压右下") == 1
-
-    replaced = growth_tool(action="writing", content="封面只留两个字，压右下角", old_text=line[0])
-    assert replaced["success"], replaced
-    text = (home / "WRITING.md").read_text(encoding="utf-8")
-    assert "封面只留两个字" in text and "封面字压右下" not in text
-
-    backups = list((home / "backups" / "growth").glob("WRITING-*.md"))
-    assert backups, "每次写入都应留备份"
+    assert len(list((home / "examples" / "mistakes").glob("*.md"))) == 1
 
 
 def test_personality_one_line_per_day():

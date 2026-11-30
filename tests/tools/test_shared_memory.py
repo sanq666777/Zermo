@@ -63,25 +63,14 @@ def test_ensure_seeds_files_and_roster():
         shutil.rmtree(home, ignore_errors=True)
 
 
-def test_profile_accumulates_from_zero_memory_and_does_not_duplicate():
+def test_shared_profile_is_the_only_copy_and_has_no_sync_state():
     home = _home()
     try:
         memory = _zero(home).ensure()
         user = (memory.directory / "USER.md").read_text(encoding="utf-8")
-        assert "他喜欢结论先行" in user and "他住在上海" in user
-
-        again = memory.sync_profile_from_memory()
-        assert again["added"] == 0, again
-
-        (home / "memories" / "USER.md").write_text(
-            "他喜欢结论先行。\n§\n他住在上海，时区 GMT+8。\n§\n他养了一只叫煤球的猫。\n",
-            encoding="utf-8")
-        added = memory.sync_profile_from_memory()
-        assert added["added"] == 1, added
-        user = (memory.directory / "USER.md").read_text(encoding="utf-8")
-        assert user.count("煤球") == 1
-        state = json.loads((memory.directory / ".profile-sync.json").read_text(encoding="utf-8"))
-        assert len(state["merged"]) >= 3
+        assert "他喜欢结论先行" not in user  # ensure() no longer copies a second file in
+        assert not (memory.directory / ".profile-sync.json").exists()
+        # The memory store itself (tests/tools/test_shared_profile_store.py) writes here.
     finally:
         shutil.rmtree(home, ignore_errors=True)
 
@@ -157,6 +146,7 @@ def test_profile_rewrite_is_zero_only_and_archived():
         assert not refused["ok"] and "越权" in refused["error"], refused
 
         zero = _zero(home).ensure()
+        assert zero.profile_add("他喜欢结论先行。")["ok"]
         text = "# 主人画像（共享正本）\n\n## 偏好\n\n- 主人喜欢直接的结果，不喜欢空话。\n"
         preview = zero.profile_replace(text)
         assert preview.get("dry_run") is True, preview
@@ -194,16 +184,17 @@ def test_cross_bot_memory_is_blocked_and_shared_writes_need_the_human():
         shutil.rmtree(home, ignore_errors=True)
 
 
-def test_context_text_has_profile_roster_notes_rules_and_is_bounded():
+def test_context_text_has_roster_notes_and_rules_but_not_a_second_profile():
     home = _home()
     try:
-        (home / "memories" / "USER.md").write_text("他很在意结果。\n", encoding="utf-8")
         memory = _director(home)
+        assert memory.profile_add("他很在意结果。")["ok"]
         memory.note("分镜已经排好，等主人确认。", topic="进度")
         text = memory.context_text()
-        assert "共享记忆" in text and "主人画像" in text
+        assert "共享记忆" in text
         assert "`director`" in text and "`default`" in text
-        assert "他很在意结果" in text
+        assert "他很在意结果" not in text  # the profile is the prompt's USER block, once
+        assert "他很在意结果" in memory.user_prompt_text()
         assert "分镜已经排好" in text
         assert "共享规矩" in text
         assert len(text) < 12000
@@ -274,14 +265,14 @@ def test_tool_handler_returns_json_for_show():
         shutil.rmtree(home, ignore_errors=True)
 
 
-def test_context_text_keeps_the_newest_profile_and_note_lines():
+def test_prompt_reads_keep_the_newest_profile_and_note_lines():
     """六十条以后，进提示词的是最新的末尾，不是最早的开头。"""
     home = _home()
     try:
         memory = _zero(home)
         memory.ensure()
         profile = memory.path("USER.md")
-        profile.write_text("\n".join(
+        profile.write_text("## 相处积累\n\n" + "\n".join(
             f"- 第{i}条：他喜欢先把结论说清楚，再按顺序讲过程，不要跳步骤。" for i in range(1, 61)
         ) + "\n", encoding="utf-8")
         lane = home / "shared" / "notes" / "default.md"
@@ -290,11 +281,71 @@ def test_context_text_keeps_the_newest_profile_and_note_lines():
         ) + "\n", encoding="utf-8")
 
         text = memory.context_text()
-        assert "第60条" in text, text[-500:]
-        assert "第1条" not in text
+        assert "第60条" not in text  # profile lives in the USER block
         assert "笔记60" in text
         assert "笔记1：" not in text
         assert "更早的已省略" in text
+        prompt = memory.user_prompt_text(limit=1200)
+        assert "第60条" in prompt
+        assert "第1条" not in prompt
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def test_prompt_profile_tail_is_capped_at_2500_chars():
+    home = _home()
+    try:
+        memory = _zero(home).ensure()
+        entries = "\n".join(f"- 第{i}条：" + "长" * 60 for i in range(1, 101))
+        memory.path("USER.md").write_text(
+            "# 主人画像（共享正本）\n\n## 相处积累\n\n" + entries + "\n",
+            encoding="utf-8")
+        text = memory.user_prompt_text()
+        assert len(text) <= 2500
+        assert "第100条" in text      # the newest tail survives
+        assert "第1条" not in text
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def test_build_window_uses_the_directory_creation_time(monkeypatch):
+    """Rewriting profile.yaml after the window must not reopen it."""
+    home = _home()
+    try:
+        import agent.shared_memory as sm
+        from types import SimpleNamespace
+
+        director = home / "profiles" / "director"
+        created = sm._profile_creation_ts(director)
+        if created is None:
+            return  # the platform cannot tell creation time: the window stays closed
+        assert sm._profile_within_creation_window(director)
+
+        monkeypatch.setattr(sm, "time", SimpleNamespace(
+            time=lambda: created + sm._CREATION_WINDOW_SECONDS + 1))
+        (director / "profile.yaml").write_text("display_name: 改过的名字\n", encoding="utf-8")
+        assert not sm._profile_within_creation_window(director)
+        denied = cross_profile_denied(director / "SOUL.md", root=home, actor_home=home, actor="default")
+        assert denied and "越权" in denied
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def test_default_bot_cannot_write_another_profile_after_the_build_window(monkeypatch):
+    home = _home()
+    try:
+        import agent.shared_memory as sm
+
+        target = home / "profiles" / "director" / "SOUL.md"
+        monkeypatch.setattr(sm, "_profile_within_creation_window", lambda profile: True)
+        assert cross_profile_denied(target, root=home, actor_home=home, actor="default") is None
+
+        monkeypatch.setattr(sm, "_profile_within_creation_window", lambda profile: False)
+        denied = cross_profile_denied(target, root=home, actor_home=home, actor="default")
+        assert denied and "director" in denied and "越权" in denied
+        # Its own home stays writable.
+        own = home / "SOUL.md"
+        assert cross_profile_denied(own, root=home, actor_home=home, actor="default") is None
     finally:
         shutil.rmtree(home, ignore_errors=True)
 

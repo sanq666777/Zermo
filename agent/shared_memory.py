@@ -21,10 +21,10 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -37,7 +37,7 @@ USER_FILE = "USER.md"
 REFERENCE_FILE = "USER-REFERENCE.md"
 RULES_FILE = "RULES.md"
 ROSTER_FILE = "BOTS.md"
-SYNC_STATE = ".profile-sync.json"
+PROFILE_SECTION = "## 相处积累"
 MAX_USER_CHARS = 24000
 MAX_RULE_CHARS = 12000
 MAX_NOTE_CHARS = 4000
@@ -45,8 +45,8 @@ MAX_PROFILE_ADD = 1000
 
 DEFAULT_USER = """# 主人画像（共享正本）
 
-> 这份画像所有机器人都能读，靠相处一点点积累。
-> 默认机器人 Zero 的 USER.md 新增内容会自动并进来；任何机器人也可以补一条观察。
+> 这份画像所有机器人都能读，也只有这一份正本。
+> 任何机器人记下关于主人的事实，都直接写进下面的「相处积累」，带日期和记录人。
 > 整体重写只允许 Zero，并且要主人明确同意。
 
 ## 基本信息
@@ -69,17 +69,15 @@ DEFAULT_REFERENCE = """# 用户画像参考
 
 ## 正本在哪
 
-- `shared/USER.md` 是所有机器人共用的主人画像正本。
-- 每个机器人自己的 `memories/USER.md` 是它和主人相处时的本地观察，不是正本。
-- 两者冲突时，以共享正本为准；本地观察可以继续补充。
+- `shared/USER.md` 是所有机器人共用的主人画像正本，也是唯一一份。
+- 机器人的 USER 记忆工具直接写这份正本，不再另存本地副本。
+- 每条记录带日期和记录人，重置时只清这个机器人自己写的那几条。
 
 ## 画像怎么积累
 
-1. 相处中发现主人稳定的事实、偏好、禁区，先用 `shared_memory` 的
-   `profile_add` 追加一条观察，写清是谁、什么时候看到的。
-2. 默认机器人 Zero 的 `memories/USER.md` 新增条目会自动并进正本，
-   不需要手动抄。
-3. 只有画像已经乱到需要重排时，才由 Zero 用 `profile_replace` 整体重写；
+1. 相处中发现主人稳定的事实、偏好、禁区，直接用记忆工具记下（目标 `user`），
+   或者用 `shared_memory` 的 `profile_add` 追加一条观察；两者写的是同一份文件。
+2. 只有画像已经乱到需要重排时，才由 Zero 用 `profile_replace` 整体重写；
    整体重写要主人明确同意。
 
 ## 一份好画像包含什么
@@ -122,16 +120,9 @@ DEFAULT_REFERENCE = """# 用户画像参考
 DEFAULT_RULES = r"""# 共享规矩（最高权力：主人）
 
 1. 主人是唯一最高权力。共享规矩只能由主人决定，机器人只能提议。
-2. 机器人之间不能跨权限修改对方的记忆。需要改别人的记忆，先告诉主人，
-   由主人决定，不能自己动手。
-3. 共享画像靠相处累积：可以追加观察，但整体重写要主人同意。
-4. 共享记忆里不放账号、Cookie、Token、API Key 等秘密。
-5. 每个机器人只写自己的对接笔记；所有人的笔记和名册都能读。
-6. 拿不准是不是越权时，停下来问主人，不要先做再解释。
-
-## 项目硬约束（由主人在这台机器上补充）
-
-- 正式发布之前先拿给主人确认；练习和测试只跑 dryRun。
+2. 共享画像靠相处累积：可以追加观察，但整体重写要主人同意。
+3. 每个机器人只写自己的对接笔记；所有人的笔记和名册都能读。
+4. 拿不准是不是越权时，停下来问主人，不要先做再解释。
 """
 
 
@@ -159,11 +150,15 @@ def _read(path: Path, limit: int = 0, *, tail: bool = False) -> str:
         return ""
     if limit and len(text) > limit:
         if tail:
-            cut = text[-limit:]
+            marker = "…（更早的已省略）\n"
+            room = limit - len(marker)
+            if room <= 0:
+                return text[-limit:]
+            cut = text[-room:]
             newline = cut.find("\n")
             if newline != -1:
                 cut = cut[newline + 1:]
-            return "…（更早的已省略）\n" + cut.lstrip()
+            return marker + cut.lstrip()
         return text[:limit].rstrip() + "\n…（截断）"
     return text
 
@@ -226,17 +221,91 @@ def _clean_memory_entry(text: str) -> str:
     return re.sub(r"<!--.*?-->", "", text or "").strip()
 
 
-def _memory_entries(path: Path) -> list[str]:
-    text = _read(path, limit=MAX_USER_CHARS)
-    if not text:
-        return []
-    rows = []
-    for raw in re.split(r"\n\s*§\s*\n", text):
-        entry = _one_line(_clean_memory_entry(raw), 800)
-        if len(entry) < 4 or "我还不知道你是谁" in entry:
+def shared_actor_label(home: str | Path | None = None) -> str:
+    """Name this bot writes alongside its observations; the default bot is Zero."""
+    try:
+        name = (profile_name_for_home(Path(home)) if home is not None
+                else profile_name_for_home(get_hermes_home()))
+    except Exception:
+        name = None
+    return "Zero" if not name or name == "default" else name
+
+
+def same_shared_actor(left: str, right: str) -> bool:
+    """``default`` and ``Zero`` name the same bot (older lines used either)."""
+    left, right = (left or "").strip(), (right or "").strip()
+    if not left or not right:
+        return False
+    norm = lambda value: "Zero" if value in {"Zero", "default"} else value
+    return norm(left) == norm(right)
+
+
+def profile_entries(raw: str) -> list[str]:
+    """The bullets under ``## 相处积累``, without their leading ``- ``."""
+    entries: list[str] = []
+    current = ""
+    in_section = False
+    for line in (raw or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("## "):
+            if in_section:
+                break
+            in_section = stripped == PROFILE_SECTION
             continue
-        rows.append(entry)
-    return rows
+        if not in_section:
+            continue
+        if stripped.startswith("- "):
+            if current:
+                entries.append(current)
+            current = stripped[2:].strip()
+        elif stripped and current:
+            current = f"{current} {stripped}"
+    if current:
+        entries.append(current)
+    return entries
+
+
+def write_profile_entries(raw: str, entries: list[str]) -> str:
+    """Rewrite only the ``## 相处积累`` section; headings and basic info stay verbatim."""
+    body = "\n".join(f"- {entry}" for entry in entries if entry)
+    head = (raw or "").find(PROFILE_SECTION)
+    if head < 0:
+        prefix = (raw or "").rstrip()
+        text = (prefix + "\n\n" if prefix else "") + PROFILE_SECTION + "\n\n"
+        tail = ""
+    else:
+        after = head + len(PROFILE_SECTION)
+        nxt = (raw or "").find("\n## ", after)
+        tail = raw[nxt:] if nxt >= 0 else ""
+        text = raw[:head] + PROFILE_SECTION + "\n\n"
+    if body:
+        text += body + "\n"
+    if tail:
+        text += "\n" + tail.lstrip("\n")
+    return text
+
+
+def profile_entry_actor(entry: str) -> str:
+    """The bot named in a bullet's ``date · actor：`` marker, or "" when it has none."""
+    text = (entry or "").strip()
+    match = re.match(r"^\d{4}-\d{2}-\d{2} · (.+?)(?:（[^）]*）|：|$)", text)
+    if not match:
+        return ""
+    actor = match.group(1).strip()
+    if actor.startswith("来自 ") and actor.endswith(" 的记忆"):
+        actor = actor[3:-4].strip()
+    return actor
+
+
+def profile_entry_body(entry: str) -> str:
+    """The fact text of a bullet without its marker (for duplicate detection)."""
+    text = (entry or "").strip()
+    match = re.match(r"^\d{4}-\d{2}-\d{2} · ", text)
+    if not match:
+        return text
+    rest = text[match.end():]
+    marker = re.match(r"^(?:来自 .+? 的记忆|.+?（[^）]*）|.+?)：", rest)
+    return rest[marker.end():].strip() if marker else rest
 
 
 class SharedMemory:
@@ -282,7 +351,6 @@ class SharedMemory:
         self._seed(USER_FILE, DEFAULT_USER)
         self._seed(REFERENCE_FILE, DEFAULT_REFERENCE)
         self._seed(RULES_FILE, DEFAULT_RULES)
-        self.sync_profile_from_memory()
         self.refresh_roster()
         return self
 
@@ -296,48 +364,10 @@ class SharedMemory:
     def profile_text(self) -> str:
         return _read(self.path(USER_FILE), limit=MAX_USER_CHARS)
 
-    def sync_profile_from_memory(self) -> dict[str, Any]:
-        """把默认机器人 USER.md 里新积累的条目并进共享画像，不重复、不删除。"""
-        source = self.root / "memories" / "USER.md"
-        entries = _memory_entries(source)
-        if not entries:
-            return {"added": 0, "skipped": 0}
-
-        state_path = self.path(SYNC_STATE)
-        try:
-            state = json.loads(state_path.read_text(encoding="utf-8"))
-            merged = set(state.get("merged") or [])
-        except Exception:
-            merged = set()
-
-        profile_path = self.path(USER_FILE)
-        current = _read(profile_path)
-        added: list[str] = []
-        for entry in entries:
-            digest = hashlib.sha256(entry.encode("utf-8")).hexdigest()
-            if digest in merged:
-                continue
-            if entry in current:
-                merged.add(digest)
-                continue
-            added.append(entry)
-            merged.add(digest)
-
-        if added:
-            block = "".join(f"- {_day()} · 来自 Zero 的记忆：{entry}\n" for entry in added)
-            text = current
-            if "## 相处积累" in text:
-                if not text.endswith("\n"):
-                    text += "\n"
-                text += block
-            else:
-                text = text.rstrip() + "\n\n## 相处积累\n\n" + block
-            _write_atomic(profile_path, text)
-            self._audit("profile_sync", "user", f"merged {len(added)} entries from Zero memory")
-
-        if added or not state_path.exists():
-            _write_atomic(state_path, json.dumps({"merged": sorted(merged)}, ensure_ascii=False, indent=2))
-        return {"added": len(added), "skipped": len(entries) - len(added)}
+    def user_prompt_text(self, *, limit: int = 2500) -> str:
+        """The shared profile tail that goes into the prompt (one copy, no local duplicate)."""
+        return _without_quoted_lines(
+            _read(self.path(USER_FILE), limit=limit, tail=True)).strip()
 
     def profile_add(self, text: str, *, kind: str = "观察") -> dict[str, Any]:
         """任何机器人补一条对主人的观察；这是画像随相处积累的正常路径。"""
@@ -345,13 +375,16 @@ class SharedMemory:
 
         if writes_blocked():
             return {"ok": False, "error": "测试模式，不写入长期记忆", "reason": "test_mode"}
-        entry = _one_line(text, MAX_PROFILE_ADD)
+        from agent.redact import redact_for_persistence
+
+        entry = redact_for_persistence(_one_line(text, MAX_PROFILE_ADD))
         if len(entry) < 2:
             return {"ok": False, "error": "要写一条具体的观察。"}
         self.ensure()
         profile_path = self.path(USER_FILE)
         current = _read(profile_path)
-        if entry in current:
+        known = {profile_entry_body(item) for item in profile_entries(current)}
+        if entry in known:
             return {"ok": True, "duplicate": True, "path": str(profile_path), "actor": self.actor}
         line = f"- {_day()} · {self.actor}（{kind}）：{entry}\n"
         if "## 相处积累" in current:
@@ -587,11 +620,10 @@ class SharedMemory:
         return joined
 
     def context_text(self) -> str:
-        """进系统提示词的共享块：画像 + 名册 + 最近笔记 + 规矩。"""
+        """进系统提示词的共享块：名册 + 最近笔记 + 规矩（画像单独作为 USER 块注入）。"""
         self.ensure()
         # The template/roster quote blocks stay in the files for people reading them; the
         # prompt gets only the content lines, not those ">" explanations.
-        user = _without_quoted_lines(_read(self.path(USER_FILE), limit=1600, tail=True)).strip()
         roster = _without_quoted_lines(_read(self.path(ROSTER_FILE), limit=1600)).strip()
         notes = self.notes_text(limit_each=900, limit_total=1100).strip()
         rules = _read(self.path(RULES_FILE), limit=900).strip()
@@ -603,8 +635,6 @@ class SharedMemory:
             "这里是大家对接的地方：名册说明谁负责什么，笔记是彼此留的话，"
             "主人画像和共享规矩是所有人的共识。要看最新的用 `shared_memory` 工具。",
         ]
-        if user:
-            parts += ["", "### 主人画像（相处积累）", user]
         if roster:
             parts += ["", "### 机器人名册", roster]
         if notes:
@@ -738,6 +768,39 @@ def shared_protected_reason(filepath: str | Path, *, root: str | Path | None = N
     return None
 
 
+_CREATION_WINDOW_SECONDS = 600
+
+
+def _profile_creation_ts(profile_dir: Path) -> float | None:
+    """When the profile directory itself was created, or None when unknowable.
+
+    The directory is never replaced while a profile is built, so its creation
+    time is stable; a file inside it (profile.yaml) gets a fresh timestamp on
+    every atomic rewrite and must not be used to decide the window.
+    """
+    try:
+        stat = profile_dir.stat()
+    except OSError:
+        return None
+    if os.name == "nt":
+        created = float(stat.st_ctime)  # Windows: st_ctime is the creation time
+        return created if created > 0 else None
+    birth = getattr(stat, "st_birthtime", None)
+    return float(birth) if birth is not None and birth > 0 else None
+
+
+def _profile_within_creation_window(profile_dir: Path) -> bool:
+    """A profile is writable by its builder while it is still being built.
+
+    Measured from the profile directory's creation time. When the platform
+    cannot tell us that time, the window stays closed.
+    """
+    created = _profile_creation_ts(profile_dir)
+    if created is None:
+        return False
+    return 0 <= time.time() - created < _CREATION_WINDOW_SECONDS
+
+
 def cross_profile_denied(filepath: str | Path, *, root: str | Path | None = None,
                          actor_home: str | Path | None = None,
                          actor: str | None = None) -> str | None:
@@ -750,6 +813,19 @@ def cross_profile_denied(filepath: str | Path, *, root: str | Path | None = None
         except Exception:
             actor = "default"
     if actor == "default":
+        # Zero writes its own home freely, but another profile's files are off limits too —
+        # except while that profile is still being created (the build window).
+        profiles = base / "profiles"
+        if _under(filepath, profiles):
+            for profile in (profiles.iterdir() if profiles.is_dir() else []):
+                if not (profile.is_dir() and not profile.name.startswith(".")):
+                    continue
+                if not _under(filepath, profile):
+                    continue
+                if _profile_within_creation_window(profile):
+                    return None
+                return (f"越权：默认机器人也不能改别的机器人的档案（{profile.name}）。"
+                        "要改先告诉主人；刚创建不满 10 分钟、正在建的档案可以直接写。")
         return None
     if _under(filepath, base / SHARED_DIRNAME):
         return ("越权：不能直接写共享记忆。补画像用 shared_memory 的 profile_add，"

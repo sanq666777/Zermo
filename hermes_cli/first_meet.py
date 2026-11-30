@@ -231,27 +231,40 @@ def _rebuild_index(home: Path) -> None:
         logger.warning("memory index rebuild after reset failed: %s", exc)
 
 
-def _reset_shared_profile() -> dict[str, Any]:
-    """Reset the shared person profile: every bot reads it, so forgetting the
-    person only in one profile would leave the fact visible everywhere else.
+def _reset_shared_profile(home: Path | None = None) -> dict[str, Any]:
+    """Forget what THIS bot recorded in the shared profile, keep everyone else's.
 
-    The old ``shared/USER.md`` is archived; the canonical file goes back to the
-    first-meet template. Shared rules, notes and the bot roster stay.
+    Every bot reads the one shared copy, so a reset cannot just wipe the file: the
+    rows this bot wrote (``date · actor：…``) are removed and the rest — basic info,
+    other bots' observations, headings — stay. The pre-reset file is archived whole.
     """
     try:
-        from agent.shared_memory import DEFAULT_USER, SharedMemory
+        from agent.shared_memory import (
+            DEFAULT_USER, SharedMemory, profile_entries, profile_entry_actor,
+            same_shared_actor, shared_actor_label, write_profile_entries)
 
-        directory = SharedMemory().directory
+        memory = SharedMemory(actor_home=home) if home is not None else SharedMemory()
+        directory = memory.directory
         directory.mkdir(parents=True, exist_ok=True)
         archive_dir = directory / "archive"
         archive_dir.mkdir(parents=True, exist_ok=True)
         target = directory / "USER.md"
         archived = ""
+        removed = 0
+        actor = shared_actor_label(home)
         if target.is_file():
             archived = str(archive_dir / f"USER-{datetime.now().strftime('%Y%m%d-%H%M%S')}-reset.md")
             shutil.copy2(target, archived)
+            text = target.read_text(encoding="utf-8")
+            entries = profile_entries(text)
+            kept = [entry for entry in entries
+                    if not same_shared_actor(profile_entry_actor(entry), actor)]
+            removed = len(entries) - len(kept)
+            if removed:
+                _atomic_write(target, write_profile_entries(text, kept))
+            return {"archive": archived, "removed": removed, "actor": actor}
         _atomic_write(target, DEFAULT_USER)
-        return {"archive": archived}
+        return {"archive": archived, "removed": 0, "actor": actor}
     except Exception as exc:  # shared memory is optional on older homes
         logger.warning("shared profile reset failed: %s", exc)
         return {"error": str(exc)}
@@ -276,7 +289,7 @@ def reset_memory(home: Path | str, *, target: str = "all",
     if target in {"all", "user"}:
         archived += _reset_user_file(home)
         seeded.append("USER.md")
-    shared = _reset_shared_profile() if target in {"all", "user"} else {}
+    shared = _reset_shared_profile(home) if target in {"all", "user"} else {}
     forget = _mark_forget(home, reason=reason)
     _rebuild_index(home)
     return {

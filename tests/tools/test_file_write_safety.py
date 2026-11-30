@@ -277,6 +277,24 @@ class TestCheckSensitivePathMacOSBypass:
         assert _check_sensitive_path("/tmp/safe_file.txt") is None
 
 
+def test_installed_prompt_builder_is_read_only_to_tools(tmp_path, monkeypatch):
+    """The constitution's file is code-owned: no tool write may reach the install tree."""
+    import hermes_constants
+    import tools.file_tools_write_guards as ft
+
+    root = tmp_path / "install"
+    (root / "agent").mkdir(parents=True)
+    target = root / "agent" / "prompt_builder.py"
+    target.write_text("CONSTITUTION = ''\n", encoding="utf-8")
+    monkeypatch.setattr(hermes_constants, "_INSTALL_ROOT", root)
+
+    err = ft._check_sensitive_path(str(target))
+    assert err and "prompt_builder.py" in err
+    assert "code-owned" in err
+    # A neighbouring install file is not the constitution and stays writable.
+    assert ft._check_sensitive_path(str(root / "agent" / "other.py")) is None
+
+
 class TestAtomicWrite:
     """write_file / patch land via a temp-file + atomic rename.
 

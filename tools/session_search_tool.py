@@ -897,7 +897,8 @@ def _snap_to_nearest(persistence, session_id: str, anchor: int, window: int, cur
 
 
 def _scroll(persistence, session_id: str, around_message_id: int, window: int = 5,
-            current_session_id: str | None = None) -> str:
+            current_session_id: str | None = None,
+            forget_after_ts: Optional[int] = None) -> str:
     """Scroll shape: a window centered on an anchor (no FTS5, no bookends)."""
     try:
         around_message_id = int(around_message_id)
@@ -929,6 +930,8 @@ def _scroll(persistence, session_id: str, around_message_id: int, window: int = 
                                 f"(child of {session_id}); rebound transparently")
             view, messages, session_id = rebind_view, rebind_view.window, owning
             session_meta = _get_session_meta(persistence, owning) or session_meta
+            if refused := _forgotten_session_error(persistence, owning, forget_after_ts):
+                return refused
     if not messages and (snapped := _snap_to_nearest(persistence, session_id, around_message_id, window, current_session_id)):
         extra["warning"] = (f"around_message_id {around_message_id} is not in {session_id}; "
                             f"scrolled to its nearest message, {snapped[0]}")
@@ -970,6 +973,26 @@ def _forget_floor_ts(home: Any) -> Optional[int]:
         return None
 
 
+def _forgotten_session_error(persistence, sid: str,
+                             forget_after_ts: Optional[int]) -> Optional[str]:
+    """Refusal for a session that started before the memory-reset forget line.
+
+    Browse and search already respect the line; reading or scrolling one by id used to
+    hand the whole transcript back anyway, which is exactly what the reset promised to forget.
+    """
+    if forget_after_ts is None or not sid:
+        return None
+    try:
+        meta = _get_session_meta(persistence, sid)
+        started = _coerce_started_ts(meta.started_at) if meta else None
+    except Exception:
+        return None
+    if started is not None and started < forget_after_ts:
+        return tool_error(
+            f"session {sid} 已遗忘：它开始于记忆重置的遗忘线之前，内容不再返回。", success=False)
+    return None
+
+
 def _dispatch(query, role_filter, limit, persistence, current_session_id, session_id,
               around_message_id, window, sort, profile, detail,
               after=None, before=None, exclude_session_ids=None,
@@ -979,8 +1002,13 @@ def _dispatch(query, role_filter, limit, persistence, current_session_id, sessio
     sid = session_id.strip() if isinstance(session_id, str) else ""
     has_query = isinstance(query, str) and bool(query.strip())
     if sid and around_message_id is not None:
-        return _scroll(persistence, sid, around_message_id, window, current_session_id)
+        if refused := _forgotten_session_error(persistence, sid, forget_after_ts):
+            return refused
+        return _scroll(persistence, sid, around_message_id, window, current_session_id,
+                       forget_after_ts)
     if sid and not has_query:
+        if refused := _forgotten_session_error(persistence, sid, forget_after_ts):
+            return refused
         return _read_scoped(persistence, sid, profile)
     # Browse lists enough recent sessions to pick from; discovery returns a few ranked hits.
     limit = _clamp_int(limit, 3 if has_query else 10, 1, 10)

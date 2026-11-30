@@ -1536,6 +1536,26 @@ def redact_sensitive_text(text: str, *, force: bool = False, code_file: bool = F
                                     keep_phone_numbers=keep_phone_numbers)
 
 
+def redact_for_persistence(text: str) -> str:
+    """Mask this profile's ``.env`` values, then run the pattern redactor (forced).
+
+    For long-term stores — memory entries, daily notes, review summaries — where a value
+    the person typed into a secret card must never land verbatim, even when the generic
+    patterns would not recognise an opaque key.
+    """
+    if not text:
+        return text
+    try:
+        from agent.credential_pool_errors import redact_error_text
+        from agent.secret_scope import load_env_file
+        from hermes_constants import get_hermes_home
+
+        env = load_env_file(get_hermes_home() / ".env")
+        return redact_error_text(text, env.values())
+    except Exception:
+        return redact_sensitive_text(text, force=True)
+
+
 def redact_credential_shapes(text: str, *, force: bool = False, code_file: bool = False,
                              file_read: bool = False, secret_file: bool = False,
                              redact_url_credentials: bool = False, keep_phone_numbers: bool = False) -> str:
