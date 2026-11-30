@@ -817,7 +817,9 @@ def _derived_preview(preview: Any) -> str:
     return redact_derived_text(text)
 
 
-def _list_recent_sessions(persistence, limit: int, current_session_id: str | None = None, link_profile: str | None = None) -> str:
+def _list_recent_sessions(persistence, limit: int, current_session_id: str | None = None,
+                          link_profile: str | None = None,
+                          forget_after_ts: Optional[int] = None) -> str:
     """Browse shape: metadata for the most recent sessions (no LLM, no FTS5)."""
     def _browse():
         # Never use the rich session listing ordered by last activity here: it walks every
@@ -828,6 +830,13 @@ def _list_recent_sessions(persistence, limit: int, current_session_id: str | Non
         sessions = persistence.sessions.list_recent_sessions(RecentBrowseQuery(
             limit=limit + 15,  # extra so we can skip current / compression roots
             exclude_sources=_HIDDEN_SESSION_SOURCES, timeout_seconds=3.0))
+        if forget_after_ts is not None:
+            kept = []
+            for s in sessions:
+                started = _coerce_started_ts(s.started_at)
+                if started is None or started >= forget_after_ts:
+                    kept.append(s)
+            sessions = kept
         current_root, has_compression_hop = (
             _resolve_to_parent(persistence, current_session_id) if current_session_id else (None, False))
         # Compression continuation: the root was summarised into the live child, so hide
@@ -945,9 +954,26 @@ def _scroll(persistence, session_id: str, around_message_id: int, window: int = 
               "means you've hit that end of the session."), **extra)
 
 
+def _forget_floor_ts(home: Any) -> Optional[int]:
+    """Unix time before which recall must not reach, from ``<home>/memories/forget.json``.
+
+    A memory reset writes this line; transcripts are recall too, so a search or browse
+    that ignored it would hand back exactly what the reset promised to forget.
+    """
+    try:
+        path = Path(home) / "memories" / "forget.json"
+        if not path.is_file():
+            return None
+        raw = json.loads(path.read_text(encoding="utf-8")).get("forget_before")
+        return _parse_iso_bound(str(raw)) if raw else None
+    except Exception:
+        return None
+
+
 def _dispatch(query, role_filter, limit, persistence, current_session_id, session_id,
               around_message_id, window, sort, profile, detail,
-              after=None, before=None, exclude_session_ids=None) -> str:
+              after=None, before=None, exclude_session_ids=None,
+              forget_after_ts: Optional[int] = None) -> str:
     """Mode dispatch (see module docstring); scroll wins when an anchor is set, and a
     query with a session_id searches inside that session instead of reading it whole."""
     sid = session_id.strip() if isinstance(session_id, str) else ""
@@ -959,12 +985,15 @@ def _dispatch(query, role_filter, limit, persistence, current_session_id, sessio
     # Browse lists enough recent sessions to pick from; discovery returns a few ranked hits.
     limit = _clamp_int(limit, 3 if has_query else 10, 1, 10)
     if not has_query:
-        return _list_recent_sessions(persistence, limit, current_session_id, link_profile=profile)
+        return _list_recent_sessions(persistence, limit, current_session_id, link_profile=profile,
+                                     forget_after_ts=forget_after_ts)
     sort_norm = sort.strip().lower() if isinstance(sort, str) else None
     try:
         after_ts, before_ts = _parse_iso_bound(after), _parse_iso_bound(before)
     except ValueError as e:
         return tool_error(str(e), success=False)
+    if forget_after_ts is not None and (after_ts is None or after_ts < forget_after_ts):
+        after_ts = forget_after_ts
     sort_norm = sort_norm if sort_norm in ("newest", "oldest") else None
     roles = ([r.strip() for r in role_filter.split(",") if r.strip()] or None) if isinstance(role_filter, str) else None
     detail = "full" if isinstance(detail, str) and detail.strip().lower() == "full" else "adaptive"
@@ -1020,9 +1049,15 @@ def session_search(query: str = "", role_filter: str | None = None, limit: int |
             persistence = _quiet(_open_own, None, "session store unavailable for session_search")
             if persistence is None:
                 return tool_error(format_session_db_unavailable(), success=False)
+        try:
+            from hermes_cli.profiles import get_profile_dir
+            scope_home = get_profile_dir(profile) if profile else get_hermes_home()
+        except Exception:
+            scope_home = get_hermes_home()
         return _dispatch(query, role_filter, limit, persistence, current_session_id, session_id,
                          around_message_id, window, sort, profile, detail,
-                         after=after, before=before, exclude_session_ids=exclude_session_ids)
+                         after=after, before=before, exclude_session_ids=exclude_session_ids,
+                         forget_after_ts=_forget_floor_ts(scope_home))
     finally:
         _quiet(handles.close, None, "Failed to close the session_search store")
 
