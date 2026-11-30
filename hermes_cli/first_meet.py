@@ -231,6 +231,32 @@ def _rebuild_index(home: Path) -> None:
         logger.warning("memory index rebuild after reset failed: %s", exc)
 
 
+def _reset_shared_profile() -> dict[str, Any]:
+    """Reset the shared person profile: every bot reads it, so forgetting the
+    person only in one profile would leave the fact visible everywhere else.
+
+    The old ``shared/USER.md`` is archived; the canonical file goes back to the
+    first-meet template. Shared rules, notes and the bot roster stay.
+    """
+    try:
+        from agent.shared_memory import DEFAULT_USER, SharedMemory
+
+        directory = SharedMemory().directory
+        directory.mkdir(parents=True, exist_ok=True)
+        archive_dir = directory / "archive"
+        archive_dir.mkdir(parents=True, exist_ok=True)
+        target = directory / "USER.md"
+        archived = ""
+        if target.is_file():
+            archived = str(archive_dir / f"USER-{datetime.now().strftime('%Y%m%d-%H%M%S')}-reset.md")
+            shutil.copy2(target, archived)
+        _atomic_write(target, DEFAULT_USER)
+        return {"archive": archived}
+    except Exception as exc:  # shared memory is optional on older homes
+        logger.warning("shared profile reset failed: %s", exc)
+        return {"error": str(exc)}
+
+
 def reset_memory(home: Path | str, *, target: str = "all",
                  reason: str = "memory_reset") -> dict[str, Any]:
     """Forget the person; keep identity, skills, examples and project memory.
@@ -248,6 +274,7 @@ def reset_memory(home: Path | str, *, target: str = "all",
     if target in {"all", "user"}:
         archived += _reset_user_file(home)
         seeded.append("USER.md")
+    shared = _reset_shared_profile() if target in {"all", "user"} else {}
     forget = _mark_forget(home, reason=reason)
     _rebuild_index(home)
     return {
@@ -255,6 +282,7 @@ def reset_memory(home: Path | str, *, target: str = "all",
         "backup": str(backup),
         "archived": archived,
         "seeded": seeded,
+        "shared": shared,
         "forget_before": json.loads(forget.read_text(encoding="utf-8"))["forget_before"],
         # Kept for the older dashboard contract: the old USER content is gone.
         "deleted": seeded,
