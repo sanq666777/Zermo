@@ -1260,10 +1260,10 @@ def _review_tool_whitelist(
     # (#105921): a skill-nudge review never gets the memory tool, so an unattended fork cannot
     # act on the memory tool's "consolidate now" hint and delete entries no one reviewed.
     memory_on = review_agent._memory_enabled or review_agent._user_profile_enabled
-    # Growth (writing/personality/examples) rides on every review: it is not memory, and a
-    # skills-only pass still learns how this user wants things said.
+    # Growth (writing/personality/examples) belongs to a memory review: a skills-only
+    # nudge stays on skills, matching the official review's toolset.
     review_toolsets = (["memory", "skills", "growth"] if memory_on and review_memory
-                       else ["skills", "growth"])
+                       else ["skills"])
     whitelist = {t["function"]["name"] for t in get_tool_definitions(enabled_toolsets=review_toolsets, quiet_mode=True)}
     # Read-only file tools: denying read_file/search_files caused a per-review denial storm that
     # starved the loop (read_file also registers the read with the read-before-write guard).

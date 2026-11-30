@@ -106,20 +106,25 @@ def similarity(a: str, b: str) -> float:
 
 
 def _differs_only_in_short_token(left: str, right: str) -> bool:
-    """True when two different bodies differ by swapping a short, non-numeric token.
+    """True when two different bodies differ by swapping an ASCII name-like token.
 
-    ``server A runs nginx`` and ``server B runs nginx`` score above any similarity
-    threshold yet are two facts, not one reworded fact.  A changed number
-    (``10 秒`` -> ``20 秒``) is a correction and stays eligible for supersede.
+    ``server A runs nginx`` and ``server B runs nginx`` (or ``nginx`` -> ``apache``)
+    score above any similarity threshold yet are two facts, not one reworded fact.
+    A changed number (``10 秒`` -> ``20 秒``) is a correction and stays eligible for
+    supersede.  A Chinese swap (``喜欢`` -> ``讨厌``, ``中文`` -> ``英文``) is a change
+    of mind, not a different subject, so it is NOT skipped here.
     """
     from difflib import SequenceMatcher
+
+    def _name_like(piece: str) -> bool:
+        return bool(piece) and all(ch.isascii() and ch.isalnum() for ch in piece)
 
     matcher = SequenceMatcher(None, left, right, autojunk=False)
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag != "replace":
             continue
         old_piece, new_piece = left[i1:i2], right[j1:j2]
-        if len(old_piece) <= 2 and len(new_piece) <= 2:
+        if _name_like(old_piece) and _name_like(new_piece):
             if not (old_piece.isdigit() and new_piece.isdigit()):
                 return True
     return False
@@ -144,10 +149,14 @@ def find_conflict(entries: Iterable[str], new_entry: str) -> Optional[dict[str, 
         left, right = _normalize(old_body), _normalize(new_body)
         if left and right and _differs_only_in_short_token(left, right):
             continue
-        # One body fully containing the other (after normalization) is the same fact
-        # with an added detail, even when the extra clause pulls the ratio under 0.78.
-        if len(left) >= 6 and len(right) >= 6 and (left in right or right in left):
-            score = max(score, 0.9)
+        # Containment only supersedes in one direction: the new entry may add detail to
+        # the stored one (old in new). When the stored entry already covers the new,
+        # narrower wording, there is nothing to replace — keep the fuller record.
+        if len(left) >= 6 and len(right) >= 6:
+            if right in left and right != left:
+                continue
+            if left in right:
+                score = max(score, 0.9)
         same_kind = entry_kind(old) == new_kind
         protected = is_protected(old)
         # A near-copy of the settled core is refused earlier and louder: adding it
@@ -159,6 +168,24 @@ def find_conflict(entries: Iterable[str], new_entry: str) -> Optional[dict[str, 
             best = {"index": index, "entry": old, "score": score,
                     "same_kind": same_kind, "blocked": protected}
     return best
+
+
+def covering_entry(entries: Iterable[str], new_entry: str) -> Optional[str]:
+    """The stored entry that already contains this (narrower) fact, or ``None``.
+
+    ``server A runs nginx on port 80`` covers ``server A runs nginx``: adding the
+    shorter wording beside it would be a second copy of the same fact, so the caller
+    keeps the fuller record and writes nothing.
+    """
+    new_body = split_meta(new_entry)[0]
+    right = _normalize(new_body)
+    if len(right) < 6:
+        return None
+    for old in entries:
+        left = _normalize(split_meta(old)[0])
+        if len(left) > len(right) and right in left:
+            return old
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -548,6 +575,6 @@ def _read_entries(path: Path) -> list[str]:
 
 __all__ = [
     "ENTRY_DELIMITER", "MemoryIndex", "Recalled", "archive_entry", "archive_path",
-    "entry_kind", "entry_weight", "find_conflict", "is_protected", "read_archive",
+    "covering_entry", "entry_kind", "entry_weight", "find_conflict", "is_protected", "read_archive",
     "search_tokens", "similarity", "split_meta",
 ]

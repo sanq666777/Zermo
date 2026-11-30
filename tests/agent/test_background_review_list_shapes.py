@@ -132,11 +132,10 @@ def test_b_operations_as_none_treated_as_empty():
 def test_c_operations_contains_non_dict_entries():
     """A legacy/half-typed operations list with string entries short-circuits.
 
-    In ``verbose`` mode the function should produce the valid entries and
-    silently skip the non-dict ones without ``AttributeError``. In
-    non-verbose mode it falls back to a generic "Memory updated" string,
-    so this test exercises the verbose branch where iteration over
-    per-entry fields actually happens.
+    The odd entries are skipped without ``AttributeError``. Memory writes are
+    silent by design (the review surfaces only skills, writing and personality
+    growth), so even the well-formed entries contribute no action line —
+    including in ``verbose`` mode, where iteration over per-entry fields runs.
     """
     msgs = _make_memory_tool_message(
         operations_field=[
@@ -152,12 +151,9 @@ def test_c_operations_contains_non_dict_entries():
         notification_mode="verbose",
     )
     assert isinstance(actions, list)
-    # ``notification_mode='verbose'`` walks per-entry fields; the two
-    # dict-shaped entries produce action lines, the string and None
-    # entries are skipped via the isinstance guard. The exact wording is
-    # not asserted (memory module shapes may vary) but at least one
-    # action line must be present.
-    assert len(actions) >= 1, f"expected at least one action line, got {actions!r}"
+    # Memory and profile writes stay silent; the point here is that the odd
+    # entries did not raise while the function walked them.
+    assert actions == [], actions
 
 
 # ---------------------------------------------------------------------------

@@ -89,7 +89,11 @@ def _run_turns(monkeypatch, scripts, *, skip_background_review=False):
         per_turn = []
         for n, _turn in enumerate(scripts):
             before = len(spawns)
-            result = agent.run_conversation(f"turn {n}", conversation_history=history)
+            # Substantive asks: the review-worthiness gate skips small talk, and these
+            # turns exist to compare the signals with the spawn decision.
+            result = agent.run_conversation(
+                f"请把第 {n} 步的说明改写得更清楚，保留原来的事实和语气。",
+                conversation_history=history)
             history = result["messages"]
             per_turn.append(spawns[before] if len(spawns) > before else None)
     assert replies == []

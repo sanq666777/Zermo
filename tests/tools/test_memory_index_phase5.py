@@ -142,6 +142,52 @@ def test_archive_recall_is_labelled_obsolete():
     assert "已过时" in recall, recall
 
 
+def test_chinese_change_of_mind_supersedes_but_named_subjects_coexist():
+    from agent.memory_index import find_conflict
+
+    corrections = [
+        ("他喜欢长回复，每段都写满", "他讨厌长回复，每段都写满"),
+        ("回复我用中文，别夹英文", "回复我用英文，别夹中文"),
+        ("发布前要先跟主人确认", "发布前不用跟主人确认"),
+        ("10 秒内要出片", "20 秒内要出片"),
+    ]
+    for old, new in corrections:
+        conflict = find_conflict([old], new)
+        assert conflict is not None and not conflict["blocked"], (old, new, conflict)
+
+    # Two servers are two facts, not a correction: the names are ASCII tokens.
+    assert find_conflict(["服务器A跑nginx"], "服务器B跑nginx") is None
+
+
+def test_narrower_restatement_does_not_replace_the_fuller_entry():
+    home = _home()
+    folder = _memories(home)
+    _write_memory(folder, "服务器A跑nginx，端口 80，只对内网开放")
+    store = _store()
+    before = (folder / "MEMORY.md").read_text(encoding="utf-8")
+
+    result = store.add("memory", "服务器A跑nginx")
+
+    assert result["success"], result
+    assert "covers" in result["message"].lower(), result
+    assert (folder / "MEMORY.md").read_text(encoding="utf-8") == before
+    archives = list((folder / "archive").glob("*.md")) if (folder / "archive").exists() else []
+    assert archives == []
+
+
+def test_recalled_entry_is_not_repeated_within_the_session():
+    home = _home()
+    folder = _memories(home)
+    _write_memory(folder, "旧记忆：每周一整理发布计划")
+    store = _store()
+    assert store.add("memory", "量子测试代号 QX-9 放在东柜")["success"]
+
+    first = store.recall_context("量子测试代号")
+    assert "QX-9" in first, first
+    second = store.recall_context("量子测试代号")
+    assert "QX-9" not in second, second
+
+
 def _main() -> int:
     failures = 0
     tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]

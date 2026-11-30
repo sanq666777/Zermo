@@ -244,7 +244,14 @@ def test_explicit_example_request_injects_core_recall():
             from agent.turn_context import _example_recall_text
 
             text = _example_recall_text("给我看一个以前类似的封面案例")
-            assert "【例子库】" in text and "三个方向" in text
+            # Its own shell: reference material, never "authoritative memory".
+            assert "<example-reference>" in text and "三个方向" in text
+            assert "不是规定" in text and "authoritative" not in text
+            # The same card is not injected twice in one session.
+            seen: set = set()
+            first = _example_recall_text("给我看一个以前类似的封面案例", seen)
+            assert "三个方向" in first
+            assert _example_recall_text("给我看一个以前类似的封面案例", seen) == ""
             # No explicit ask: stay quiet instead of flooding the turn.
             assert _example_recall_text("直接帮我把这条文案写完") == ""
             assert _example_recall_text("例子") == ""

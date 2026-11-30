@@ -145,9 +145,17 @@ def _write_writing(home: Path, content: str, old_text: str) -> dict[str, Any]:
         if bare and bare in section:
             return {"success": True, "kind": "writing", "preview": _clip(content), "duplicate": True}
     if old_text:
-        if text.count(old_text) != 1:
-            return {"success": False, "error": "old_text 必须原样匹配且只出现一次；请先读 WRITING.md 再改。"}
-        text = text.replace(old_text, line, 1)
+        # Corrections may only touch the 实战区 section; the prose 心法 is the person's
+        # own writing and must not be rewritten by a review pass.
+        lines = text.splitlines()
+        start, end = _section_bounds(lines, _WRITING_HEADING)
+        section = "\n".join(lines[start + 1:end]) if start >= 0 else ""
+        if start < 0 or section.count(old_text) != 1:
+            return {"success": False, "error": (
+                "old_text 必须原样匹配且只出现在「实战区」一节里；请先读 WRITING.md 再改，"
+                "写作心法（散文）不通过这个工具修改。")}
+        lines[start + 1:end] = section.replace(old_text, line, 1).splitlines()
+        text = "\n".join(lines).rstrip() + "\n"
     else:
         lines = text.splitlines()
         start, end = _section_bounds(lines, _WRITING_HEADING)

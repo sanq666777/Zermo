@@ -195,6 +195,9 @@ class MemoryStore:
         # Entry bodies frozen into the prompt at load; per-turn recall only adds what is NOT
         # here (mid-session writes, daily notes, archived old wording).
         self._snapshot_entries: dict[str, set[str]] = {"memory": set(), "user": set()}
+        # Bodies already injected by per-turn recall in THIS session: repeating them every
+        # turn only burns context, so they join the exclusion set after their first turn.
+        self._recalled_bodies: set[str] = set()
         self._consolidation_failures = 0  # per turn; reset by reset_consolidation_failures()
 
     # Per-turn counter of failed at-capacity consolidation attempts; reset at each turn boundary by
@@ -281,10 +284,12 @@ class MemoryStore:
             from agent.memory_index import MemoryIndex
 
             index = MemoryIndex(self._path_for("memory").parent)
-            exclude = self._snapshot_entries["memory"] | self._snapshot_entries["user"]
+            exclude = (self._snapshot_entries["memory"] | self._snapshot_entries["user"]
+                       | self._recalled_bodies)
             hits = index.recall(query, exclude=exclude, limit=limit, budget_chars=budget_chars)
             if not hits:
                 return ""
+            self._recalled_bodies.update(hit.body for hit in hits)
             index.record_use(hit.rowid for hit in hits)
         except Exception as exc:  # recall must never block a turn
             logger.debug("builtin memory recall failed: %s", exc)
@@ -495,8 +500,12 @@ class MemoryStore:
             # goes to memories/archive/YYYY-MM.md with a reason.
             conflict = None
             with suppress(Exception):
-                from agent.memory_index import find_conflict
+                from agent.memory_index import covering_entry, find_conflict
 
+                # A narrower restatement of something already stored adds nothing.
+                if covering_entry(entries, content):
+                    return self._success_response(
+                        target, "A fuller entry already covers this (nothing new written).")
                 conflict = find_conflict(entries, content)
             if conflict:
                 if conflict["blocked"]:

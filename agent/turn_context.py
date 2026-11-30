@@ -1066,30 +1066,41 @@ _EXAMPLE_REQUEST_WORDS = ("例子", "案例", "先例", "以前怎么", "以前�
 _EXAMPLE_INJECT_MAX_CHARS = 1200
 
 
-def _example_recall_text(query: str) -> str:
+def _example_recall_text(query: str, seen: Optional[set] = None) -> str:
     """Core example-library recall: only when the person explicitly asks for a comparable case.
 
-    The example-library plugin used to do this in ``pre_llm_call``; the cards are core
-    files now, so the trigger lives here. Injecting on every turn would turn the context
-    into noise, so an explicit word must appear and at most two cards are added.
+    The cards are core files now, so the trigger lives here. Injecting on every turn
+    would turn the context into noise, so an explicit word must appear and at most two
+    cards are added. ``seen`` carries the (bucket, id) pairs already injected this
+    session so the same card is not repeated. The block has its own shell: examples are
+    reference material, not authoritative memory.
     """
     if not query or len(query) < 8:
         return ""
     if not any(word in query for word in _EXAMPLE_REQUEST_WORDS):
         return ""
+    seen = seen if seen is not None else set()
     try:
-        from agent.example_library import ExampleLibrary
+        from agent.example_library import ExampleLibrary, render_cards
         from hermes_constants import get_hermes_home
 
-        text = ExampleLibrary(get_hermes_home()).recall_text(query, limit=2)
+        result = ExampleLibrary(get_hermes_home()).recall(query, limit=6)
+        cards = [
+            card for card in (result.get("cards") or [])
+            if (str(card.get("bucket", "")), str(card.get("id", ""))) not in seen
+        ][:2]
+        text = render_cards(cards)
     except Exception:
         logger.debug("example recall skipped", exc_info=True)
         return ""
     if not text:
         return ""
+    seen.update((str(card.get("bucket", "")), str(card.get("id", ""))) for card in cards)
     block = (
-        "【例子库】下面是从以前真实案例里翻到的，带有当时的理由，供参考，不是规矩：\n"
+        "<example-reference>\n"
+        "[System note: 以下是以前真实案例里的经验和做法，供参考，按当下情况判断，不是规定。]\n"
         + text.strip()
+        + "\n</example-reference>"
     )
     if len(block) > _EXAMPLE_INJECT_MAX_CHARS:
         block = block[: _EXAMPLE_INJECT_MAX_CHARS - 1] + "…"
@@ -1113,9 +1124,8 @@ def _memory_turn_start_and_prefetch(
     if store is not None and _query and not trivial:
         with suppress(Exception):
             builtin_recall = store.recall_context(_query) or ""
-    example_recall = "" if trivial else _example_recall_text(_query)
     if not agent._memory_manager:
-        return "\n\n".join(part for part in (builtin_recall, example_recall) if part)
+        return builtin_recall
     # The author rides along so a provider can attribute THIS turn, not whoever opened the session.
     _author = turn_author if isinstance(turn_author, dict) else {}
     with suppress(Exception):
@@ -1137,7 +1147,7 @@ def _memory_turn_start_and_prefetch(
             _recall_indicator = agent._memory_manager.describe_recall()
             if _recall_indicator:
                 agent._emit_status(_recall_indicator)
-    return "\n\n".join(part for part in (builtin_recall, example_recall, ext_prefetch_cache) if part)
+    return "\n\n".join(part for part in (builtin_recall, ext_prefetch_cache) if part)
 
 
 def _stamp_api_content_sidecar(
@@ -1434,6 +1444,17 @@ def build_turn_context(
     # A vetoed prompt never leaves the host: no external-memory prefetch, no titling call.
     ext_prefetch_cache = "" if plugin_block_message else _memory_turn_start_and_prefetch(
         agent, original_user_message, turn_author, previous_user_message)
+    if not plugin_block_message:
+        # Example cards travel beside memory, not inside it: they are reference
+        # material, and the memory fence's "authoritative" wording must not cover them.
+        _example_seen = getattr(agent, "_example_recall_seen", None)
+        if _example_seen is None:
+            _example_seen = set()
+            agent._example_recall_seen = _example_seen
+        _example_block = _example_recall_text(_memory_query_text(original_user_message), _example_seen)
+        if _example_block:
+            plugin_user_context = "\n\n".join(
+                part for part in (plugin_user_context, _example_block) if part)
 
     # Title the session now: titling depends only on the user's ask (before any injected
     # context lands on list content), so it runs concurrently with the turn. Daemon thread,

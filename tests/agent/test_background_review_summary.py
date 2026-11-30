@@ -40,7 +40,9 @@ def test_skips_prior_tool_messages_by_tool_call_id():
     actions = _summarize(review_messages, snapshot)
 
     assert "Cron job 'remind-me' created." not in actions
-    assert "User profile updated" in actions
+    # Memory and profile writes are silent by design: the review surfaces only skills,
+    # writing and personality growth, so a memory result contributes no action line.
+    assert actions == []
 
 def test_includes_genuinely_new_actions():
     new_payload = {

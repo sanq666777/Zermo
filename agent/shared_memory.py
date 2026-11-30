@@ -147,12 +147,23 @@ def _file_stamp() -> str:
     return datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
 
 
-def _read(path: Path, limit: int = 0) -> str:
+def _read(path: Path, limit: int = 0, *, tail: bool = False) -> str:
+    """Read a shared file, optionally clipped.
+
+    ``tail=True`` keeps the newest end of a long file (profiles and notes append, so
+    the newest facts live at the bottom); the default keeps the original head clip.
+    """
     try:
         text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError):
         return ""
     if limit and len(text) > limit:
+        if tail:
+            cut = text[-limit:]
+            newline = cut.find("\n")
+            if newline != -1:
+                cut = cut[newline + 1:]
+            return "…（更早的已省略）\n" + cut.lstrip()
         return text[:limit].rstrip() + "\n…（截断）"
     return text
 
@@ -552,7 +563,7 @@ class SharedMemory:
                        key=lambda p: p.stat().st_mtime, reverse=True)[:6]
         chunks: list[str] = []
         for path in files:
-            text = _read(path, limit=limit_each).strip()
+            text = _read(path, limit=limit_each, tail=True).strip()
             if text:
                 chunks.append(f"### {path.stem}\n{text}")
         joined = "\n\n".join(chunks)
@@ -564,7 +575,7 @@ class SharedMemory:
     def context_text(self) -> str:
         """进系统提示词的共享块：画像 + 名册 + 最近笔记 + 规矩。"""
         self.ensure()
-        user = _read(self.path(USER_FILE), limit=1600).strip()
+        user = _read(self.path(USER_FILE), limit=1600, tail=True).strip()
         roster = _read(self.path(ROSTER_FILE), limit=1600).strip()
         notes = self.notes_text(limit_each=900, limit_total=1100).strip()
         rules = _read(self.path(RULES_FILE), limit=900).strip()

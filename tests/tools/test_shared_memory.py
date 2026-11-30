@@ -258,6 +258,31 @@ def test_tool_handler_returns_json_for_show():
         shutil.rmtree(home, ignore_errors=True)
 
 
+def test_context_text_keeps_the_newest_profile_and_note_lines():
+    """六十条以后，进提示词的是最新的末尾，不是最早的开头。"""
+    home = _home()
+    try:
+        memory = _zero(home)
+        memory.ensure()
+        profile = memory.path("USER.md")
+        profile.write_text("\n".join(
+            f"- 第{i}条：他喜欢先把结论说清楚，再按顺序讲过程，不要跳步骤。" for i in range(1, 61)
+        ) + "\n", encoding="utf-8")
+        lane = home / "shared" / "notes" / "default.md"
+        lane.write_text("\n".join(
+            f"- 笔记{i}：进度已经同步，下一步等主人确认再发。" for i in range(1, 61)
+        ) + "\n", encoding="utf-8")
+
+        text = memory.context_text()
+        assert "第60条" in text, text[-500:]
+        assert "第1条" not in text
+        assert "笔记60" in text
+        assert "笔记1：" not in text
+        assert "更早的已省略" in text
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
 def _main() -> int:
     failures = 0
     tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]

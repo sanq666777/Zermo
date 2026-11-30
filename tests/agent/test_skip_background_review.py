@@ -12,6 +12,10 @@ from unittest.mock import MagicMock
 from run_agent import AIAgent
 from agent.turn_finalizer import finalize_turn
 
+# The review-worthiness gate skips small talk ("test", "hi"); these tests exercise the
+# spawn decision itself, so the turn must look like real work.
+_SUBSTANTIVE_ASK = "请把这段产品说明改写得更清楚，保留原意，不要加新事实。"
+
 
 def _make_agent(skip_background_review: bool = False) -> AIAgent:
     """Construct a minimally-configured AIAgent for unit testing."""
@@ -72,8 +76,8 @@ def _run_finalize(agent: AIAgent) -> None:
         conversation_history=[],
         effective_task_id="test",
         turn_id="test-turn",
-        user_message="test",
-        original_user_message="test",
+        user_message=_SUBSTANTIVE_ASK,
+        original_user_message=_SUBSTANTIVE_ASK,
         _should_review_memory=True,
         _turn_exit_reason="text_response(1)",
     )
@@ -128,12 +132,12 @@ def test_persistence_failure_error_fallback_is_pinned_and_leaves_final_response_
         api_call_count=1,
         interrupted=False,
         failed=True,
-        messages=[{"role": "user", "content": "hi"}],
+        messages=[{"role": "user", "content": _SUBSTANTIVE_ASK}],
         conversation_history=[],
         effective_task_id="test",
         turn_id="test-turn",
-        user_message="hi",
-        original_user_message="hi",
+        user_message=_SUBSTANTIVE_ASK,
+        original_user_message=_SUBSTANTIVE_ASK,
         _should_review_memory=True,
         _turn_exit_reason="session_persistence_failed",
     )
