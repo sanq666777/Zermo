@@ -407,7 +407,6 @@ def _msg_text(m: dict) -> str:
     return c.strip() if isinstance(c, str) else ""
 
 
-_REVIEW_REPLAY_TOKEN_LIMIT = 40_000
 _DIGEST_TOOL_KEEP = 300
 
 
@@ -461,13 +460,36 @@ def _estimate_review_input_tokens(messages_snapshot: list[dict]) -> int:
         return sum(len(_msg_text(m)) for m in messages_snapshot or [] if isinstance(m, dict)) // 3
 
 
-def _review_history(agent: Any, messages_snapshot: list[dict], routed: bool) -> list[dict]:
-    """Replay budget for one review: a short session replays whole (warm prefix cache is the
-    cheapest read), a long one (over 40k estimated tokens) digests and carries only the
-    messages written after ``agent._last_review_upto``."""
-    if not routed and _estimate_review_input_tokens(messages_snapshot) <= _REVIEW_REPLAY_TOKEN_LIMIT:
+_REPLAY_CACHE_DISCOUNT = 0.1   # a same-model replay reads the parent's cached prefix
+_DIGEST_COST_MARGIN = 1.2      # only switch when the digest is clearly cheaper
+_REPLAY_BUDGET_FRACTION = 0.6  # hard cap: past 60% of the review budget, always digest
+
+
+def _review_history(agent: Any, messages_snapshot: list[dict], routed: bool, *,
+                    budget_tokens: Optional[int] = None) -> list[dict]:
+    """Pick the cheaper replay for one review.
+
+    Same-model replay rides the parent's warm prefix cache (≈10% of the input price), while a
+    digest changes the prefix and pays full price — so a flat size threshold made reviews more
+    expensive. Compare the two bills instead: replay at ``snapshot × 0.1`` versus digest at
+    ``digest × 1.0``, switching only when the digest is clearly cheaper. Independently, a
+    snapshot past 60% of the review input budget must digest so the fork cannot overflow.
+    A routed review has no cache to read, so it always digests, narrowed to what the previous
+    review did not already cover.
+    """
+    since = getattr(agent, "_last_review_upto", 0) or 0
+    if routed:
+        return _digest_history(messages_snapshot, since=since)
+    snapshot_tokens = _estimate_review_input_tokens(messages_snapshot)
+    if budget_tokens and snapshot_tokens > budget_tokens * _REPLAY_BUDGET_FRACTION:
+        return _digest_history(messages_snapshot, since=since)
+    digest = _digest_history(messages_snapshot, since=since)
+    if not digest or digest == messages_snapshot:
         return messages_snapshot
-    return _digest_history(messages_snapshot, since=getattr(agent, "_last_review_upto", 0) or 0)
+    digest_tokens = _estimate_review_input_tokens(digest)
+    if snapshot_tokens * _REPLAY_CACHE_DISCOUNT > digest_tokens * _DIGEST_COST_MARGIN:
+        return digest
+    return messages_snapshot
 
 
 # Review prompts. AIAgent exposes them as class attributes (``_MEMORY_REVIEW_PROMPT`` etc.) so
@@ -1400,15 +1422,17 @@ def _run_review_fork(
         _reset_background_review_read_marks()
     try:
         if review_run is None or review_run.begin_request(st.review_agent):
-            # Routed -> digest (cache cold anyway); same model -> full snapshot while the
-            # session is short (warm cache reads), digest once it passes the replay budget.
+            # Routed -> digest (cache cold anyway); same model -> whichever replay costs less,
+            # with a hard digest past 60% of the fork's input budget.
+            review_budget = _review_input_token_budget(task_cfg, st.review_agent)
             st.review_agent.run_conversation(
                 user_message=(
                     prompt + "\n\nYou can only call " + memory_phrase_prompt +
                     "management tools. Other tools will be denied "
                     "at runtime — do not attempt them." + prompt_extra
                 ),
-                conversation_history=_review_history(agent, messages_snapshot, _routed),
+                conversation_history=_review_history(
+                    agent, messages_snapshot, _routed, budget_tokens=review_budget),
             )
             agent._last_review_upto = len(messages_snapshot)
     finally:

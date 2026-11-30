@@ -143,21 +143,53 @@ def test_short_snapshot_replays_whole_for_cache_warmth():
     assert br._review_history(agent, msgs, routed=False) == msgs
 
 
-def test_long_snapshot_digests_only_after_the_last_review():
+def _tool_heavy(rounds: int = 50) -> list[dict]:
+    """Heavy tool output early, small recent rounds: the digest can vacate the old bulk
+    while keeping the verbatim tail small."""
     msgs = []
-    for i in range(120):
-        msgs.append(_msg("user", f"OLD{i} " + "x" * 900))
-        msgs.append(_msg("assistant", f"ans{i} " + "y" * 900))
-    agent = SimpleNamespace(_last_review_upto=120)
+    for i in range(rounds):
+        big = 20000 if i < 30 else 100
+        msgs.append(_msg("user", f"U{i}"))
+        msgs.append(_msg("assistant", "", tool_calls=[
+            {"function": {"name": "terminal", "arguments": "{}"}}]))
+        msgs.append({"role": "tool", "content": f"T{i} " + "z" * big})
+    return msgs
+
+
+def test_digest_wins_when_tool_outputs_make_it_much_cheaper():
+    msgs = _tool_heavy()
+    agent = SimpleNamespace(_last_review_upto=90)
 
     out = br._review_history(agent, msgs, routed=False)
 
     assert len(out) < len(msgs)
     assert out[0]["role"] == "user"
     digest = out[0]["content"]
-    assert "OLD0 " not in digest and "OLD59 " not in digest  # reviewed already
-    assert "OLD60 " in digest and "OLD100 " in digest  # written after the last review
-    assert out[-1] == msgs[-1]
+    assert "T10 " not in digest  # reviewed already
+    assert "T40 " in digest  # written after the last review
+
+
+def test_user_heavy_snapshot_replays_whole_because_the_cache_is_cheaper():
+    msgs = []
+    for i in range(40):
+        msgs.append(_msg("user", f"OLD{i} " + "x" * 1200))
+        msgs.append(_msg("assistant", f"ans{i} " + "y" * 200))
+    agent = SimpleNamespace(_last_review_upto=0)
+
+    # summarising user prose barely compresses it, so 0.1×replay beats a full-price digest
+    assert br._review_history(agent, msgs, routed=False) == msgs
+
+
+def test_snapshot_past_sixty_percent_of_budget_always_digests():
+    msgs = []
+    for i in range(15):
+        msgs.append(_msg("user", f"u{i} " + "x" * 200))
+        msgs.append(_msg("assistant", f"a{i} " + "y" * 200))
+    agent = SimpleNamespace(_last_review_upto=0)
+
+    out = br._review_history(agent, msgs, routed=False, budget_tokens=100)
+
+    assert len(out) < len(msgs) and out[0]["role"] == "user"
 
 
 def test_digest_keeps_long_tool_results_by_head_and_tail():
