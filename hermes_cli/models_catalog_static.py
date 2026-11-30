@@ -486,11 +486,13 @@ _PROVIDER_LABELS["custom"] = "Custom endpoint"  # special case: not a named prov
 
 
 def listed_canonical_providers() -> list[ProviderEntry]:
-    """``CANONICAL_PROVIDERS`` minus pre-release profiles the user has not opted into: what a provider
-    LIST offers. Typed paths (``provider:model``, labels, ``--provider``) keep the full table."""
+    """``CANONICAL_PROVIDERS`` minus pre-release profiles the user has not opted into and providers
+    the Zero distribution does not offer: what a provider LIST shows. Typed paths
+    (``provider:model``, labels, ``--provider``) keep the full table, so old configs still resolve."""
     from hermes_cli import models  # the binding every list consumer read before this filter existed
+    from hermes_cli.zero_providers import HIDDEN_PROVIDER_SLUGS
     from providers import unlisted_provider_names
-    hidden = unlisted_provider_names()
+    hidden = unlisted_provider_names() | HIDDEN_PROVIDER_SLUGS
     return [p for p in models.CANONICAL_PROVIDERS if p.slug not in hidden]
 
 

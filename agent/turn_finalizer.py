@@ -20,7 +20,7 @@ from agent.context_compressor import _DB_PERSISTED_MARKER
 from session_rules.turns import flatten_message_text
 from agent.message_metadata import append_message, stamp_message_timestamp
 from agent.message_sanitization import _sanitize_surrogates
-from agent.review_signals import build_review_signals, skill_review_due
+from agent.review_signals import build_review_signals, review_worth_running, skill_review_due
 from agent.served_model import result_model_fields
 
 # Verification-continuation nudges (verify-on-stop / pre_verify) must be stripped from
@@ -619,10 +619,12 @@ def public_pre_transform(agent, pre_transform: Optional[Any]) -> Optional[Any]:
 
 
 def _mirror_turn_to_memory(
-    agent, *, original_user_message, final_response, interrupted, messages, review_memory, review_skills, vetoed,
+    agent, *, original_user_message, final_response, interrupted, messages, review_memory, review_skills,
+    vetoed, worth_reviewing=True,
 ) -> None:
     """External-memory sync (+ next prefetch), then the background memory/skill review. A prompt a
-    ``pre_llm_call`` hook vetoed never leaves the host, so neither runs for that turn."""
+    ``pre_llm_call`` hook vetoed never leaves the host, so neither runs for that turn. A turn the
+    review gate judged trivial (greeting, acknowledgement) skips the fork but keeps the sync."""
     if vetoed:
         return
     agent._sync_external_memory_for_turn(
@@ -637,6 +639,7 @@ def _mirror_turn_to_memory(
         final_response
         and not interrupted
         and not getattr(agent, "skip_background_review", False)
+        and worth_reviewing
         and (review_memory or review_skills)
     ):
         with suppress(Exception):
@@ -784,6 +787,11 @@ def finalize_turn(
     # Skill trigger: decided ONCE, from the tool iterations THIS turn used, before post_llm_call so
     # the hook's review_signals and the review spawn below agree.
     _should_review_skills = skill_review_due(agent)
+    # Review gate: trivial turns (greetings, acknowledgements) must not spend a review fork.
+    # Explicit /refine never reaches this path and is unaffected.
+    _worth_reviewing = True if not (_should_review_memory or _should_review_skills) else (
+        review_worth_running(original_user_message, final_response, messages)
+    )
     _platform = getattr(agent, "platform", None) or ""
     _response_transformed = False
     _pre_transform_response = None
@@ -894,13 +902,17 @@ def finalize_turn(
     from agent.voice_turn_route import end_voice_turn_route
     end_voice_turn_route(agent)
 
-    if _should_review_skills:
+    if _should_review_skills and _worth_reviewing:
         agent._iters_since_skill = 0
+    if _should_review_memory and not _worth_reviewing:
+        # The memory counter was zeroed when the nudge fired. A skipped review keeps it one
+        # short of the interval so the next substantive turn tries again.
+        agent._turns_since_memory = max(0, int(getattr(agent, "_memory_nudge_interval", 0) or 0) - 1)
 
     _mirror_turn_to_memory(
         agent, original_user_message=original_user_message, final_response=final_response,
         interrupted=interrupted, messages=messages, review_memory=_should_review_memory,
-        review_skills=_should_review_skills, vetoed=vetoed,
+        review_skills=_should_review_skills, vetoed=vetoed, worth_reviewing=_worth_reviewing,
     )
 
     # Opt-in (compression.prepare_ahead): near the trigger, write the next compaction summary

@@ -442,7 +442,6 @@ export const ruOverrides = {
     pluginPages: ruPluginSettings.pluginPages,
     nav: {
       providers: 'Провайдеры',
-      providerAccounts: 'Аккаунты',
       providerApiKeys: 'API-ключи',
       providerCustomEndpoints: 'Свои эндпоинты',
       gateway: 'Шлюзы',
@@ -1318,6 +1317,20 @@ export const ruOverrides = {
         title: 'Локальный / свой эндпоинт',
         description: 'Направьте Hermes на любой OpenAI-совместимый эндпоинт (Zyphra, vLLM, llama.cpp, Ollama и т. д.).'
       },
+      customApiKey: {
+        add: 'Добавить свой API-ключ',
+        description: 'Relay/агрегатор или любой OpenAI-совместимый API: укажите базовый URL, ключ и модель.',
+        name: 'Название',
+        baseUrl: 'Базовый URL API',
+        apiKey: 'API-ключ',
+        model: 'Модель по умолчанию',
+        fetchModels: 'Получить модели',
+        save: 'Сохранить',
+        cancel: 'Отмена',
+        saved: 'Свой API-ключ сохранён.',
+        saveFailed: 'Не удалось сохранить',
+        keySet: 'Ключ задан'
+      },
       loading: 'Загрузка провайдеров…'
     },
     sessions: {
@@ -1810,8 +1823,8 @@ export const ruOverrides = {
       resetMemory: 'Сбросить память',
       resetUser: 'Сбросить профиль',
       resetAll: 'Сбросить оба',
-      resetConfirm: target => `Удалить ${target}? Это действие необратимо.`,
-      resetDone: files => `Удалено: ${files}.`,
+      resetConfirm: target => `Архивировать ${target} и вернуть к первому знакомству? Резервная копия сохранится; навыки, примеры и память проекта останутся.`,
+      resetDone: files => `${files} сброшено; старое содержимое сохранено в резервной копии.`,
       resetFailed: 'Не удалось сбросить память',
       actionStarted: name => `${name} запущен — следим за журналом...`,
       actionFailed: name => `Не удалось запустить ${name}`,

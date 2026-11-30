@@ -924,6 +924,33 @@ async def delete_profile_endpoint(name: str):
     return {"ok": True, "path": str(path)}
 
 
+@router.post("/api/profile/reset")
+async def reset_profile_endpoint(profile: Optional[str] = None):
+    """New instance for one profile: identity back to first-meet, person forgotten.
+
+    Ability (skills, examples, mistakes, DEEP), project memory and configuration stay.
+    The old identity/memory files are backed up first; old conversations are archived,
+    never deleted.
+    """
+    from hermes_cli.web_routers._common import destructive_profile
+
+    profile = destructive_profile(profile, "POST /api/profile/reset")
+    home = _resolve_profile_dir(profile or "default")
+
+    def _run():
+        from hermes_cli.first_meet import reset_profile
+
+        return reset_profile(home)
+
+    try:
+        result = await run_in_threadpool(_run)
+    except OSError as exc:
+        _log.exception("POST /api/profile/reset failed for %s", profile or "default")
+        raise HTTPException(status_code=500, detail=f"Could not reset profile: {exc}") from exc
+    result["profile"] = profile or "default"
+    return result
+
+
 @router.get("/api/profiles/{name}/soul")
 async def get_profile_soul(name: str):
     soul_path = _resolve_profile_dir(name) / "SOUL.md"

@@ -118,7 +118,6 @@ export const zhHantSettings = {
     },
     nav: {
       providers: '提供方',
-      providerAccounts: '帳號',
       providerApiKeys: 'API 金鑰',
       providerCustomEndpoints: '自訂端點',
       providerLocalModels: '本地模型',
@@ -776,7 +775,7 @@ export const zhHantSettings = {
       test: '測試',
       save: '儲存',
       newEndpoint: '新增端點',
-      apiMode: 'API 模式',
+      apiMode: 'API 協定',
       autoDetect: '自動偵測',
       couldNotLoad: '無法載入自訂端點',
       endpointSaved: '自訂端點已儲存。',
@@ -790,6 +789,7 @@ export const zhHantSettings = {
       deleteConfirm: name => `刪除 ${name}？`,
       deleteFailed: '刪除失敗',
       title: '自訂端點',
+      intro: '連接中轉站、自架服務或其他 OpenAI 相容的介面：填寫介面位址、協定和模型。',
       deleteEndpoint: '刪除端點',
       emptyDescription: '在下方新增 OpenAI 相容端點。',
       emptyTitle: '尚無自訂端點',
@@ -1560,6 +1560,20 @@ export const zhHantSettings = {
       localEndpoint: {
         title: '本地 / 自訂端點',
         description: '將 Hermes 指向任意 OpenAI 相容端點（Zyphra、vLLM、llama.cpp、Ollama 等）。'
+      },
+      customApiKey: {
+        add: '新增自訂 API 金鑰',
+        description: '中轉站、聚合平台或任何 OpenAI 相容的介面：填介面位址、金鑰和模型。',
+        name: '名稱',
+        baseUrl: '介面位址（Base URL）',
+        apiKey: 'API 金鑰',
+        model: '預設模型',
+        fetchModels: '取得可用模型',
+        save: '儲存',
+        cancel: '取消',
+        saved: '自訂 API 金鑰已儲存。',
+        saveFailed: '儲存失敗',
+        keySet: '已設定金鑰'
       },
       loading: '正在載入提供方...'
     },

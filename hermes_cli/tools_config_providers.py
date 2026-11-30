@@ -144,22 +144,29 @@ def _visible_providers(
     cat: dict, config: dict, *, force_fresh: bool = False, features: Optional[NousSubscriptionFeatures] = None,
 ) -> list[dict]:
     """Provider entries visible for the current auth/config state.
-    Nous-managed rows (``managed_nous_feature``) are always shown, even logged-out/unentitled, to
-    advertise the capability."""
+    Upstream always shows Nous-managed rows (``managed_nous_feature``), even logged-out, to advertise
+    the subscription. The Zero distribution offers no hosted subscription and omits them."""
     from hermes_cli.tools_config import get_nous_subscription_features
+    from hermes_cli.zero_providers import HIDDEN_PROVIDER_SLUGS
 
-    if features is None:
+    hide_nous = "nous" in HIDDEN_PROVIDER_SLUGS
+    # Zero hides every Nous row, so there is nothing to ask the Portal about.
+    if features is None and not hide_nous:
         features = get_nous_subscription_features(config, force_fresh=force_fresh)
-    acct = features.account_info
+    acct = features.account_info if features is not None else None
     # Pool-only users (free tool pool, no paid access) get image gen but NOT video gen — the pool doesn't
     # fund `fal-video`, so hide the managed video row rather than advertise a denial.
     pool_only = bool(acct and acct.logged_in and acct.paid_service_access is not True and acct.tool_gateway_entitled)
     visible = []
     for provider in cat.get("providers", []):
         managed = provider.get("managed_nous_feature")
+        # Zero does not offer the hosted Nous subscription: drop its managed rows and any row that
+        # needs Nous auth before the visibility rules below can advertise them.
+        if hide_nous and (managed or provider.get("requires_nous_auth")):
+            continue
         # Managed rows stay visible regardless of auth (selecting one drives an inline Portal login); a
         # `requires_nous_auth` row without a managed feature hides until logged in.
-        if provider.get("requires_nous_auth") and not managed and not features.nous_auth_present:
+        if provider.get("requires_nous_auth") and not managed and not (features and features.nous_auth_present):
             continue
         if pool_only and managed == "video_gen" and not (acct and acct.tool_gateway_entitled_for("fal-video")):
             continue

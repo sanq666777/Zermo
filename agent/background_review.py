@@ -464,11 +464,32 @@ _MEMORY_ROUTING_BLOCK = (
     "out — a wrong fact misleads every future session.\n\n"
 )
 
+# Growth is a separate axis from memory: how to write, who to become, and the reusable
+# example/mistake cards. The tool writes the files; the review only supplies grounded text.
+_GROWTH_REVIEW_BLOCK = (
+    "**Writing / personality / examples** (growth_manage):\n"
+    "  • WRITING (`action='writing'`): when the user corrected tone, structure, length or "
+    "phrasing, record ONE concrete rule in their words — not a narrative of the exchange. "
+    "Use `old_text` to fix an existing line instead of appending a competing one.\n"
+    "  • PERSONALITY (`action='personality'`): when a durable lesson about how you should "
+    "behave emerged (not a task fact), add at most ONE line. The tool refuses a second line "
+    "on the same day.\n"
+    "  • EXAMPLES (`action='example'`): when the turn produced a reusable method with a real "
+    "reason, save bucket='own'; when it produced a mistake, rejected approach, or the user "
+    "said 'that's wrong', save bucket='mistakes'. Required: scene, example (the good or wrong "
+    "move), why. Add problem/anti/alternative/switch/pitfall/result/boundary when known. Skip "
+    "one-off task narratives.\n"
+    "Memory, examples and archive writes are silent to the user; only skill, writing and "
+    "personality changes are reported back.\n\n"
+)
+
 _MEMORY_REVIEW_PROMPT = (
-    "Review the conversation above and consider saving to memory if appropriate.\n\n"
+    "Review the conversation above and consider saving to memory or growth if appropriate.\n\n"
     "Memory has " + _MEMORY_ROUTING_BLOCK +
+    _GROWTH_REVIEW_BLOCK +
     "If something stands out, save it once, in the right store, using the memory tool with the "
-    "matching target. If nothing is worth saving, just say 'Nothing to save.' and stop."
+    "matching target (or growth_manage for writing, personality, examples). If nothing is worth "
+    "saving, just say 'Nothing to save.' and stop."
 )
 
 # Shared shape contract for anything written into a skill. The failure mode this prevents is the
@@ -595,7 +616,8 @@ _SKILL_REVIEW_PROMPT = (
     "'how to do this class of task for this user'. When they complain about how you handled a "
     "task, the skill that governs that task needs to carry the lesson.\n\n"
     "If you notice two existing skills that overlap, note it in your reply — the background "
-    "curator handles consolidation at scale. Never delete a skill here.\n\n"
+    "curator handles consolidation at scale. Never delete a skill here.\n\n" +
+    _GROWTH_REVIEW_BLOCK +
     "Do NOT capture" + _DO_NOT_CAPTURE_BLOCK +
     "'Nothing to save.' is a real option but should NOT be the default. If the session ran "
     "smoothly with no corrections and produced no new technique, just say 'Nothing to save.' and "
@@ -648,10 +670,11 @@ _COMBINED_REVIEW_PROMPT = (
     "owns — never both. Duplicating it is how a memory file ends up restating SKILL.md until both "
     "hit their size limits.\n\n"
     "If you notice overlapping existing skills, mention it — the background curator handles "
-    "consolidation. Never delete a skill here.\n\n"
+    "consolidation. Never delete a skill here.\n\n" +
+    _GROWTH_REVIEW_BLOCK +
     "Do NOT capture as skills" + _DO_NOT_CAPTURE_BLOCK +
-    "Act on whichever of the two dimensions has real signal. If genuinely nothing stands out on "
-    "either, say 'Nothing to save.' and stop — but don't reach for that conclusion as a default."
+    "Act on whichever dimensions have real signal. If genuinely nothing stands out, say "
+    "'Nothing to save.' and stop — but don't reach for that conclusion as a default."
 )
 
 
@@ -711,7 +734,7 @@ def _collect_review_call_details(review_messages: list[dict]) -> tuple[set, dict
     """Map review-agent tool_call ids -> parsed call arguments for notify tools. Result JSON only
     says "Entry added"; the call arguments carry action, target and content previews. Restricting
     to notify tools keeps helper tools from surfacing as memory work just because they succeeded."""
-    notify_tools = {"memory", "skill_manage"}
+    notify_tools = {"memory", "skill_manage", "growth_manage"}
     all_tool_call_ids: set = set()
     call_details: dict = {}
     for msg in review_messages or []:
@@ -758,7 +781,21 @@ def _action_lines(data: dict, detail: dict, verbose: bool) -> list[str]:
         return [data["message"]] if data.get("proposal_staged") and data.get("message") else []
     message = data.get("message", "")
     target = data.get("target", "") or detail.get("target", "")
-    is_skill = detail.get("tool") == "skill_manage"
+    tool = detail.get("tool")
+    # Memory and example writes are silent: the user asked to see only skill, writing and
+    # personality growth. They still happen and still count in the review's own log.
+    # A memory result whose tool_call could not be matched still names its store in ``target``.
+    if tool == "memory" or (tool is None and target in {"memory", "user"}):
+        return []
+    if tool == "growth_manage":
+        kind = data.get("kind")
+        preview = _preview((detail.get("content") or data.get("preview") or "").strip(), 80)
+        if kind == "writing":
+            return [t("display.review.writing_updated", preview=preview)] if preview else []
+        if kind == "personality":
+            return [t("display.review.personality_updated", preview=preview)] if preview else []
+        return []
+    is_skill = tool == "skill_manage"
     if is_skill and "results" in data:
         # The requested operations are not evidence of applied writes (approval
         # and atomic rollback can leave all of them unapplied).
@@ -907,9 +944,13 @@ def _classify_review_result(actions: list[str]) -> str:
     skill_prefixes = ("skill", t("display.review.label.skill").lower())
     memory_prefixes = ("memory", "user profile", t("display.review.label.memory").lower(),
                        t("display.review.label.user").lower())
+    growth_prefixes = (t("display.review.label.writing").lower(),
+                       t("display.review.label.personality").lower())
     has_skill = any(line.startswith(skill_prefixes) for line in lowers)
     has_memory = any(line.startswith(memory_prefixes) for line in lowers)
-    return "+".join(kind for kind, hit in (("skill", has_skill), ("memory", has_memory)) if hit) or "none"
+    has_growth = any(line.startswith(growth_prefixes) for line in lowers)
+    return "+".join(kind for kind, hit in (("skill", has_skill), ("memory", has_memory),
+                                           ("growth", has_growth)) if hit) or "none"
 
 
 def _log_review_completion(usage: dict[str, Any], result: str) -> None:
@@ -1219,7 +1260,10 @@ def _review_tool_whitelist(
     # (#105921): a skill-nudge review never gets the memory tool, so an unattended fork cannot
     # act on the memory tool's "consolidate now" hint and delete entries no one reviewed.
     memory_on = review_agent._memory_enabled or review_agent._user_profile_enabled
-    review_toolsets = ["memory", "skills"] if memory_on and review_memory else ["skills"]
+    # Growth (writing/personality/examples) rides on every review: it is not memory, and a
+    # skills-only pass still learns how this user wants things said.
+    review_toolsets = (["memory", "skills", "growth"] if memory_on and review_memory
+                       else ["skills", "growth"])
     whitelist = {t["function"]["name"] for t in get_tool_definitions(enabled_toolsets=review_toolsets, quiet_mode=True)}
     # Read-only file tools: denying read_file/search_files caused a per-review denial storm that
     # starved the loop (read_file also registers the read with the read-before-write guard).
@@ -1304,8 +1348,11 @@ def _run_review_fork(
     prompt_extra = f" Exception — these configured tools are also allowed: {extra_list}." if configured_extra_tools else ""
     # Keep the deny/prompt wording in sync with the whitelist: a memory-less review must not
     # tell the model that memory is available, or it will burn iterations on denied calls.
-    memory_phrase_deny = " and memory for notes (add only)" if "memory" in review_whitelist else ""
-    memory_phrase_prompt = "memory and skill " if "memory" in review_whitelist else "skill "
+    memory_phrase_deny = (", memory for notes (add only), and growth for writing/personality/examples"
+                          if "memory" in review_whitelist else
+                          ", and growth for writing/personality/examples")
+    memory_phrase_prompt = ("memory, skill and growth " if "memory" in review_whitelist
+                            else "skill and growth ")
     set_thread_tool_whitelist(
         review_whitelist,
         deny_msg_fmt=(
@@ -1353,6 +1400,28 @@ def _publish_review_summary(agent: Any, actions: list[str]) -> None:
     if agent.background_review_callback:
         with suppress(Exception):
             agent.background_review_callback(t("display.review.summary_callback", summary=summary))
+
+
+def _run_sleep_if_due() -> None:
+    """DEEP.md sleep pass after a review, throttled by ``metabolism.json``.
+
+    Silent by design: it only archives/merges, never speaks into the conversation, and a
+    failure is a debug line rather than a user-facing error.
+    """
+    try:
+        from hermes_constants import get_hermes_home
+
+        from agent.memory_metabolism import MemoryMetabolism
+
+        engine = MemoryMetabolism(get_hermes_home())
+        if engine.due():
+            engine.run()
+            # Same daily pass: merge near-duplicate example/mistake cards the reviews wrote.
+            from agent.example_library import ExampleLibrary
+
+            ExampleLibrary(get_hermes_home()).distill()
+    except Exception as exc:
+        logger.debug("post-review sleep consolidation skipped: %s", exc)
 
 
 def _run_review_in_thread(
@@ -1446,6 +1515,9 @@ def _run_review_in_thread(
         if st.store is not None:
             with suppress(Exception):
                 st.store.close()
+        # Housekeeping after the review: merge/archive by DEEP.md, at most once a day.
+        with suppress(Exception), thread_scoped_silence():
+            _run_sleep_if_due()
         # Clear the approval callback so a recycled thread-id doesn't inherit it.
         _set_thread_approval_callback(None)
 

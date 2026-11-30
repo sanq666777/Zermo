@@ -404,7 +404,6 @@ type NonConfigSettingsLabel =
   | 'keysTools'
   | 'mcp'
   | 'plugins'
-  | 'providerAccounts'
   | 'providerApiKeys'
 
 const NON_CONFIG_SETTINGS: ReadonlyArray<{
@@ -414,14 +413,24 @@ const NON_CONFIG_SETTINGS: ReadonlyArray<{
   tab: string
 }> = [
   {
-    icon: Zap,
-    keywords: ['accounts', 'sign in', 'oauth', 'login', 'subscription', 'models', 'anthropic', 'openai'],
-    labelKey: 'providerAccounts',
-    tab: 'providers&pview=accounts'
-  },
-  {
     icon: KeyRound,
-    keywords: ['providers', 'api key', 'keys', 'secrets', 'tokens', 'egress', 'iron proxy', 'sandbox proxy'],
+    keywords: [
+      'providers',
+      'api key',
+      'keys',
+      'secrets',
+      'tokens',
+      'egress',
+      'iron proxy',
+      'sandbox proxy',
+      'custom api key',
+      'relay',
+      'aggregator',
+      '中转站',
+      'base url',
+      'openai compatible',
+      'third party'
+    ],
     labelKey: 'providerApiKeys',
     tab: 'providers&pview=keys'
   },

@@ -584,6 +584,15 @@ def _memory_parts(agent: Any) -> list[str]:
             block = agent._memory_store.format_for_system_prompt("user")
             if block:
                 parts.append(block)
+    # One file-level shared memory for every bot in this installation: the accumulated
+    # user profile, the roster (who does what), coordination notes and shared rules.
+    try:
+        from agent.shared_memory import SharedMemory
+        shared_block = SharedMemory(actor_home=_agent_home(agent) or get_hermes_home()).context_text()
+        if shared_block:
+            parts.append(shared_block)
+    except Exception as exc:
+        logger.debug("Could not load shared memory: %s", exc)
     # External memory provider system prompt block (additive to built-in). Gated on the same check
     # ``inject_memory_provider_tools`` uses so we never advertise provider tools that the agent's toolset
     # configuration has already gated off (#81014).

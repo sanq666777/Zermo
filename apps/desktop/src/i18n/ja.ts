@@ -386,7 +386,6 @@ export const jaOverrides = {
     pluginPages: jaPluginSettings.pluginPages,
     nav: {
       providers: 'プロバイダー',
-      providerAccounts: 'アカウント',
       providerApiKeys: 'API キー',
       providerCustomEndpoints: 'カスタムエンドポイント',
       providerLocalModels: 'ローカルモデル',
@@ -1203,6 +1202,20 @@ export const jaOverrides = {
       localEndpoint: {
         title: 'ローカル / カスタムエンドポイント',
         description: 'OpenAI 互換のエンドポイント（Zyphra、vLLM、llama.cpp、Ollama など）を指定します。'
+      },
+      customApiKey: {
+        add: 'カスタム API キーを追加',
+        description: '中継サービス、アグリゲーター、または OpenAI 互換 API：ベース URL、キー、モデルを入力します。',
+        name: '名前',
+        baseUrl: 'API ベース URL',
+        apiKey: 'API キー',
+        model: '既定のモデル',
+        fetchModels: 'モデルを取得',
+        save: '保存',
+        cancel: 'キャンセル',
+        saved: 'カスタム API キーを保存しました。',
+        saveFailed: '保存に失敗しました',
+        keySet: 'キー設定済み'
       },
       loading: 'プロバイダーを読み込み中...'
     },

@@ -12,6 +12,7 @@ started (and that counter was already reset to 0 when it fired).
 
 from __future__ import annotations
 
+import re
 from typing import Any, NoReturn
 
 
@@ -48,6 +49,87 @@ def background_review_enabled(agent: Any) -> bool:
     from agent.background_review import load_background_review_settings
 
     return load_background_review_settings()[0]
+
+
+# Turns that taught nothing durable are not worth a ~30K-token review fork. The gate below
+# looks for one positive signal: the user corrected/preferred something, named a concrete
+# path/date/version, wrote a substantial message, or the turn actually used tools.
+_CORRECTION_HINTS = (
+    "不对", "不是这样", "错了", "应该是", "改成", "换成", "别用", "不要用", "以后", "下次",
+    "记住", "我习惯", "我喜欢", "我讨厌", "我不喜欢", "记得", "重写", "重新写",
+    "wrong", "not what", "should be", "change it", "instead", "don't", "do not", "never",
+    "always", "remember", "prefer", "i like", "i hate",
+)
+_GREETING_RE = re.compile(
+    r"^(你好|您好|嗨|哈喽|在吗|在不在|早上好|晚上好|谢谢|多谢|thanks|thank you|hi|hello|hey|"
+    r"ok|okay|好的|好|嗯|收到|明白了?|早安|晚安|再见|bye)[\s!！。.,，~～?？]*$",
+    re.IGNORECASE,
+)
+_ANCHOR_RE = re.compile(
+    r"([A-Za-z]:[\\/]|(?:^|\s)/[\w.-]+/|\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d+\.\d+(?:\.\d+)?|`[^`]+`)"
+)
+
+
+def _content_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, dict) and isinstance(block.get("text"), str):
+                if block.get("type", "text") == "text":
+                    parts.append(block["text"])
+        return "\n".join(parts)
+    return ""
+
+
+def last_user_text(messages: Any) -> str:
+    """The newest user message's text in a transcript (list/dict shapes tolerated)."""
+    for msg in reversed(messages or []):
+        if isinstance(msg, dict) and msg.get("role") == "user":
+            return _content_text(msg.get("content"))
+    return ""
+
+
+def _tool_use_after_last_user(messages: Any) -> bool:
+    rows = [msg for msg in messages or [] if isinstance(msg, dict)]
+    for msg in reversed(rows):
+        if msg.get("role") == "user":
+            return False
+        if msg.get("role") == "tool" or (msg.get("role") == "assistant" and msg.get("tool_calls")):
+            return True
+    return False
+
+
+def review_worth_running(user_text: Any, final_text: Any, messages: Any = None) -> bool:
+    """Whether an automatic memory/skill review has anything durable to learn from.
+
+    Cheap and conservative: anything that looks like a correction, preference, concrete
+    technical detail, a substantial message, or a turn with real tool use passes. Greetings,
+    acknowledgements and small talk do not. Explicit ``/refine`` never consults this.
+    """
+    text = _content_text(user_text) if not isinstance(user_text, str) else user_text
+    text = (text or "").strip()
+    if not text:
+        text = last_user_text(messages).strip()
+    if _tool_use_after_last_user(messages):
+        return True
+    if not text:
+        return False
+    if len(text) <= 16 and _GREETING_RE.match(text.strip()):
+        return False
+    lowered = text.lower()
+    if any(hint in lowered for hint in _CORRECTION_HINTS):
+        return True
+    if _ANCHOR_RE.search(text) and len(text) >= 8:
+        return True
+    # A long message carries task context even without an obvious correction.
+    if len(text) >= 24:
+        return True
+    # A short prompt that produced a long, code-bearing answer also counts as real work.
+    if len(text) >= 8 and isinstance(final_text, str) and "```" in final_text:
+        return True
+    return False
 
 
 def build_review_signals(agent: Any, *, memory_review_due: bool, skill_review_due: bool) -> ReviewSignals:

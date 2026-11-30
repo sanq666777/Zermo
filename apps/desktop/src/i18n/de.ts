@@ -770,7 +770,6 @@ export const deOverrides = {
     },
     nav: {
       providers: 'Anbieter',
-      providerAccounts: 'Konten',
       providerApiKeys: 'API-Schlüssel',
       providerCustomEndpoints: 'Benutzerdefinierte Endpunkte',
       providerLocalModels: 'Lokale Modelle',
@@ -1494,7 +1493,7 @@ export const deOverrides = {
       test: 'Testen',
       save: 'Speichern',
       newEndpoint: 'Neuer Endpunkt',
-      apiMode: 'API-Modus',
+      apiMode: 'API-Protokoll',
       autoDetect: 'Automatisch erkennen',
       couldNotLoad: 'Benutzerdefinierte Endpunkte konnten nicht geladen werden',
       endpointSaved: 'Benutzerdefinierter Endpunkt gespeichert.',
@@ -1508,6 +1507,7 @@ export const deOverrides = {
       deleteConfirm: name => `${name} löschen?`,
       deleteFailed: 'Löschen fehlgeschlagen',
       title: 'Eigene Endpunkte',
+      intro: 'Relay, selbst gehosteter Dienst oder OpenAI-kompatible API: Basis-URL, Protokoll und Modell eintragen.',
       deleteEndpoint: 'Endpunkt löschen',
       emptyDescription: 'Fügen Sie unten einen OpenAI-kompatiblen Endpunkt hinzu.',
       emptyTitle: 'Keine eigenen Endpunkte',
@@ -2271,6 +2271,20 @@ export const deOverrides = {
         description:
           'Verbinden Sie Hermes mit einem beliebigen OpenAI-kompatiblen Endpunkt (Zyphra, vLLM, llama.cpp, Ollama usw.).'
       },
+      customApiKey: {
+        add: 'Eigenen API-Schlüssel hinzufügen',
+        description: 'Relay/Aggregator oder eine OpenAI-kompatible API: Basis-URL, Schlüssel und Modell eintragen.',
+        name: 'Name',
+        baseUrl: 'API-Basis-URL',
+        apiKey: 'API-Schlüssel',
+        model: 'Standardmodell',
+        fetchModels: 'Modelle abrufen',
+        save: 'Speichern',
+        cancel: 'Abbrechen',
+        saved: 'Eigener API-Schlüssel gespeichert.',
+        saveFailed: 'Speichern fehlgeschlagen',
+        keySet: 'Schlüssel gesetzt'
+      },
       loading: 'Provider werden geladen…'
     },
     sessions: {
@@ -2909,8 +2923,8 @@ export const deOverrides = {
       resetMemory: 'Memory zurücksetzen',
       resetUser: 'Profil zurücksetzen',
       resetAll: 'Beide zurücksetzen',
-      resetConfirm: target => `${target} löschen? Das kann nicht rückgängig gemacht werden.`,
-      resetDone: files => `${files} gelöscht.`,
+      resetConfirm: target => `${target} archivieren und auf den Erstkontakt zurücksetzen? Ein Backup bleibt; Fähigkeiten, Beispiele und Projektwissen bleiben.`,
+      resetDone: files => `${files} zurückgesetzt; der alte Inhalt ist gesichert.`,
       resetFailed: 'Memory-Zurücksetzen fehlgeschlagen',
       actionStarted: name => `${name} gestartet — Log wird verfolgt...`,
       actionFailed: name => `${name} konnte nicht gestartet werden`,

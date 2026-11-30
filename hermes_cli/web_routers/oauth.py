@@ -684,8 +684,9 @@ def _build_oauth_catalog() -> list[dict[str, Any]]:
             rows.append(dict(entry))
     try:
         from hermes_cli.provider_catalog import provider_catalog
+        from hermes_cli.zero_providers import is_hidden_provider
         for d in provider_catalog():
-            if d.slug in seen:
+            if d.slug in seen or is_hidden_provider(d.slug):
                 continue
             row = _profile_account_row(d)
             if row is not None:
@@ -731,7 +732,8 @@ async def list_oauth_providers(profile: Optional[str] = None):
                 "disconnect_command": _oauth_provider_disconnect_command(p),
                 "disconnectable": disconnect_hint is None, "status": status,
             })
-        return {"providers": providers}
+        from hermes_cli.zero_providers import filter_hidden_providers
+        return {"providers": filter_hidden_providers(providers)}
 
     return await scoped_to_thread(profile, _run)
 

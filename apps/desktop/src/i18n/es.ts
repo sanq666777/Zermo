@@ -774,7 +774,6 @@ export const esOverrides = {
     },
     nav: {
       providers: 'Proveedores',
-      providerAccounts: 'Cuentas',
       providerApiKeys: 'Claves API',
       providerCustomEndpoints: 'Endpoints personalizados',
       providerLocalModels: 'Modelos locales',
@@ -1497,7 +1496,7 @@ export const esOverrides = {
       test: 'Probar',
       save: 'Guardar',
       newEndpoint: 'Nuevo endpoint',
-      apiMode: 'Modo de API',
+      apiMode: 'Protocolo de API',
       autoDetect: 'Detección automática',
       couldNotLoad: 'No se pudieron cargar los endpoints personalizados',
       endpointSaved: 'Endpoint personalizado guardado.',
@@ -1511,6 +1510,7 @@ export const esOverrides = {
       deleteConfirm: name => `¿Eliminar ${name}?`,
       deleteFailed: 'Error al eliminar',
       title: 'Endpoints personalizados',
+      intro: 'Relay, servicio autohospedado o cualquier API compatible con OpenAI: indica la URL base, el protocolo y el modelo.',
       deleteEndpoint: 'Eliminar endpoint',
       emptyDescription: 'Añade abajo un endpoint compatible con OpenAI.',
       emptyTitle: 'No hay endpoints personalizados',
@@ -2257,6 +2257,20 @@ export const esOverrides = {
         description:
           'Conecta Hermes con cualquier endpoint compatible con OpenAI (Zyphra, vLLM, llama.cpp, Ollama, etc.).'
       },
+      customApiKey: {
+        add: 'Añadir clave API personalizada',
+        description: 'Relay/agregador o cualquier API compatible con OpenAI: introduce la URL base, la clave y el modelo.',
+        name: 'Nombre',
+        baseUrl: 'URL base de la API',
+        apiKey: 'Clave API',
+        model: 'Modelo predeterminado',
+        fetchModels: 'Obtener modelos',
+        save: 'Guardar',
+        cancel: 'Cancelar',
+        saved: 'Clave API personalizada guardada.',
+        saveFailed: 'Error al guardar',
+        keySet: 'Clave configurada'
+      },
       loading: 'Cargando proveedores...'
     },
     sessions: {
@@ -2901,8 +2915,8 @@ export const esOverrides = {
       resetMemory: 'Restablecer memoria',
       resetUser: 'Restablecer perfil',
       resetAll: 'Restablecer ambos',
-      resetConfirm: target => `¿Eliminar ${target}? Esta acción no se puede deshacer.`,
-      resetDone: files => `Eliminado: ${files}.`,
+      resetConfirm: target => `¿Archivar ${target} y volver al primer encuentro? Se guarda una copia; habilidades, ejemplos y memoria de proyecto se conservan.`,
+      resetDone: files => `Restablecido: ${files}; el contenido anterior está respaldado.`,
       resetFailed: 'No se pudo restablecer la memoria',
       actionStarted: name => `${name} se inició; siguiendo el registro…`,
       actionFailed: name => `No se pudo iniciar ${name}`,

@@ -148,6 +148,14 @@ def _check_sensitive_path(filepath: str, task_id: str = "default") -> str | None
             f"Refusing to write to Hermes config file: {filepath}\n"
             "Agent cannot modify security-sensitive configuration. "
             "Edit ~/.hermes/config.yaml directly or use 'hermes config' instead.")
+    # Bots may only write their OWN profile. The shared layer is written through the
+    # shared_memory tool, and another bot's / the person's memory is never cross-editable.
+    try:
+        from agent.shared_memory import cross_profile_denied
+        if denied := cross_profile_denied(candidates[0]):
+            return denied
+    except Exception:
+        pass
     # A hosted path names the tenant's sandbox, and its skills are not this host's: resolving it
     # against this profile's locked skills would stat host paths and name host skills.
     from tools.hosted_tool_policy import host_feature_enabled
@@ -241,6 +249,17 @@ def _protected_instruction_reason(filepath: str, task_id: str = "default",
                 fnmatch.fnmatch(key, norm(pattern)) for pattern in extra_patterns
                 for key, norm in zip(keys, (str.lower, _name_key))):
             return base
+
+    # Shared memory and another bot's memory are always-ask: a direct file write to
+    # them must go through the human, even under --yolo. The shared_memory tool has its
+    # own narrower gates (profile_add is allowed; rules/profile rewrite ask).
+    try:
+        from agent.shared_memory import shared_protected_reason
+        for candidate in (normalized, resolved):
+            if reason := shared_protected_reason(candidate):
+                return reason
+    except Exception:
+        pass
 
     # The ``.hermes`` component rule below targets PROJECT-LOCAL config, and the home
     # itself is usually named ``.hermes``; without this every state/cache/session write

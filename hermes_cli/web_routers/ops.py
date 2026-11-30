@@ -558,17 +558,15 @@ async def reset_memory(body: MemoryReset, profile: Optional[str] = None):
     profile = destructive_profile(profile, "POST /api/memory/reset")
 
     def _run():
-        mem_dir = get_hermes_home() / "memories"
-        deleted = []
-        for fname, key in _MEMORY_FILES:
-            path = mem_dir / fname
-            if target in {"all", key} and path.exists():
-                try:
-                    path.unlink()
-                    deleted.append(fname)
-                except OSError as exc:
-                    raise HTTPException(status_code=500, detail=f"Could not delete {fname}: {exc}")
-        return {"ok": True, "deleted": deleted}
+        # New-instance semantics: back up, archive the old user memory, return USER.md to
+        # first-meet. Ability, project memory, skills and examples are untouched.
+        from hermes_cli.first_meet import reset_memory as reset_home_memory
+
+        try:
+            return reset_home_memory(get_hermes_home(), target=target)
+        except OSError as exc:
+            _log.exception("POST /api/memory/reset failed")
+            raise HTTPException(status_code=500, detail=f"Could not reset memory: {exc}") from exc
 
     return await config_scoped_to_thread(profile, _run)
 

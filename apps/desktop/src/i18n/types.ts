@@ -626,7 +626,6 @@ export interface Translations extends NoticeTranslations {
     }
     nav: {
       providers: string
-      providerAccounts: string
       providerApiKeys: string
       providerCustomEndpoints: string
       providerLocalModels: string
@@ -974,6 +973,7 @@ export interface Translations extends NoticeTranslations {
       deleteConfirm: (name: string) => string
       deleteFailed: string
       title: string
+      intro: string
       deleteEndpoint: string
       emptyDescription: string
       emptyTitle: string
@@ -1722,6 +1722,20 @@ export interface Translations extends NoticeTranslations {
       localEndpoint: {
         title: string
         description: string
+      }
+      customApiKey: {
+        add: string
+        description: string
+        name: string
+        baseUrl: string
+        apiKey: string
+        model: string
+        fetchModels: string
+        save: string
+        cancel: string
+        saved: string
+        saveFailed: string
+        keySet: string
       }
       loading: string
     }

@@ -771,7 +771,6 @@ export const frOverrides = {
     },
     nav: {
       providers: 'Fournisseurs',
-      providerAccounts: 'Comptes',
       providerApiKeys: 'Clés API',
       providerCustomEndpoints: 'Points de terminaison personnalisés',
       providerLocalModels: 'Modèles locaux',
@@ -1501,7 +1500,7 @@ export const frOverrides = {
       test: 'Tester',
       save: 'Enregistrer',
       newEndpoint: 'Nouveau point de terminaison',
-      apiMode: 'Mode API',
+      apiMode: 'Protocole API',
       autoDetect: 'Détection automatique',
       couldNotLoad: 'Impossible de charger les points de terminaison personnalisés',
       endpointSaved: 'Point de terminaison personnalisé enregistré.',
@@ -1516,6 +1515,7 @@ export const frOverrides = {
       deleteConfirm: name => `Supprimer ${name} ?`,
       deleteFailed: 'Échec de la suppression',
       title: 'Points de terminaison personnalisés',
+      intro: 'Relais, service auto-hébergé ou toute API compatible OpenAI : indiquez l’URL de base, le protocole et le modèle.',
       deleteEndpoint: 'Supprimer le point de terminaison',
       emptyDescription: 'Ajoutez ci-dessous un point de terminaison compatible OpenAI.',
       emptyTitle: 'Aucun point de terminaison personnalisé',
@@ -2274,6 +2274,20 @@ export const frOverrides = {
         description:
           "Pointez Hermes vers n'importe quel point de terminaison compatible OpenAI (Zyphra, vLLM, llama.cpp, Ollama, etc)."
       },
+      customApiKey: {
+        add: 'Ajouter une clé API personnalisée',
+        description: 'Relais/agrégateur ou toute API compatible OpenAI : indiquez l’URL de base, la clé et le modèle.',
+        name: 'Nom',
+        baseUrl: 'URL de base de l’API',
+        apiKey: 'Clé API',
+        model: 'Modèle par défaut',
+        fetchModels: 'Récupérer les modèles',
+        save: 'Enregistrer',
+        cancel: 'Annuler',
+        saved: 'Clé API personnalisée enregistrée.',
+        saveFailed: 'Échec de l’enregistrement',
+        keySet: 'Clé définie'
+      },
       loading: 'Chargement des fournisseurs...'
     },
     sessions: {
@@ -2918,8 +2932,8 @@ export const frOverrides = {
       resetMemory: 'Réinitialiser la mémoire',
       resetUser: 'Réinitialiser le profil',
       resetAll: 'Réinitialiser les deux',
-      resetConfirm: target => `Supprimer ${target} ? Cela ne peut pas être annulé.`,
-      resetDone: files => `Supprimé ${files}.`,
+      resetConfirm: target => `Archiver ${target} et revenir à la première rencontre ? Une sauvegarde est conservée ; compétences, exemples et mémoire de projet restent.`,
+      resetDone: files => `${files} réinitialisé ; l'ancien contenu est sauvegardé.`,
       resetFailed: 'Échec de la réinitialisation de la mémoire',
       actionStarted: name => `${name} démarré — suivi du journal...`,
       actionFailed: name => `${name} a échoué au démarrage`,

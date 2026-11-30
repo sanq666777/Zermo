@@ -3,18 +3,15 @@ import { atom } from 'nanostores'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ConfirmHost } from '@/components/confirm-host'
-import { $confirmRequest } from '@/store/confirm'
-import type { EnvVarInfo, OAuthProvider } from '@/types/hermes'
+import type { EnvVarInfo } from '@/types/hermes'
 
-const listOAuthProviders = vi.fn()
-const disconnectOAuthProvider = vi.fn()
 const getEnvVars = vi.fn()
+const getCustomEndpoints = vi.fn()
 const revealEnvVar = vi.fn()
+const saveCustomEndpoint = vi.fn()
 const setEnvVar = vi.fn()
-const startManualProviderOAuth = vi.fn()
 const startManualLocalEndpoint = vi.fn()
-const onboarding = atom({ manual: false })
+const validateCustomEndpoint = vi.fn()
 
 vi.mock('@/store/profile', () => ({
   $activeGatewayProfile: atom('alpha'),
@@ -27,16 +24,15 @@ vi.mock('@/store/profile', () => ({
 vi.mock('@/hermes', () => ({
   setApiRequestProfile: vi.fn(),
   getProfiles: async () => ({ profiles: (await import('@/store/profile')).$profiles.get() }),
-  disconnectOAuthProvider: (...args: unknown[]) => disconnectOAuthProvider(...args),
   getEnvVars: (...args: unknown[]) => getEnvVars(...args),
-  listOAuthProviders: (...args: unknown[]) => listOAuthProviders(...args),
+  getCustomEndpoints: (...args: unknown[]) => getCustomEndpoints(...args),
   revealEnvVar: (key: string, profile?: string) => revealEnvVar(key, profile),
-  setEnvVar: (key: string, value: string, profile?: string) => setEnvVar(key, value, profile)
+  saveCustomEndpoint: (...args: unknown[]) => saveCustomEndpoint(...args),
+  setEnvVar: (key: string, value: string, profile?: string) => setEnvVar(key, value, profile),
+  validateCustomEndpoint: (...args: unknown[]) => validateCustomEndpoint(...args)
 }))
 
 vi.mock('@/store/onboarding', () => ({
-  $desktopOnboarding: onboarding,
-  startManualProviderOAuth: (...args: unknown[]) => startManualProviderOAuth(...args),
   startManualLocalEndpoint: (reason: null | string) => startManualLocalEndpoint(reason)
 }))
 
@@ -45,21 +41,6 @@ vi.mock('@/store/onboarding', () => ({
 const { ProvidersSettings } = await import('./providers-settings')
 const { $settingsScopeOverride } = await import('@/store/settings-scope')
 const { $activeGatewayProfile, $profiles } = await import('@/store/profile')
-
-function provider(id: string, loggedIn: boolean, patch: Partial<OAuthProvider> = {}): OAuthProvider {
-  return {
-    cli_command: `hermes auth add ${id}`,
-    disconnectable: true,
-    docs_url: '',
-    flow: 'device_code',
-    id,
-    name: id === 'nous' ? 'Nous Portal' : 'MiniMax',
-    status: {
-      logged_in: loggedIn
-    },
-    ...patch
-  }
-}
 
 // One `/api/env` row (an EnvVarInfo) for the API-keys view. Mirrors the
 // `provider()` factory above: a valid base + per-test overrides, typed against
@@ -81,38 +62,24 @@ function keyVar(patch: Partial<EnvVarInfo> = {}): EnvVarInfo {
 }
 
 beforeEach(() => {
-  onboarding.set({ manual: false })
   getEnvVars.mockResolvedValue({})
-  disconnectOAuthProvider.mockResolvedValue({ ok: true, provider: 'nous' })
+  getCustomEndpoints.mockResolvedValue({ current: { base_url: '', model: '', provider: '' }, endpoints: [] })
   revealEnvVar.mockResolvedValue({ value: 'old-secret' })
+  saveCustomEndpoint.mockResolvedValue({ current: { base_url: '', model: '', provider: '' }, endpoints: [] })
   setEnvVar.mockResolvedValue({ ok: true })
-  listOAuthProviders.mockResolvedValue({
-    providers: [provider('nous', true), provider('minimax-oauth', false)]
+  validateCustomEndpoint.mockResolvedValue({
+    message: '',
+    models: ['deepseek-chat'],
+    ok: true,
+    reachable: true
   })
 })
 
 afterEach(() => {
   cleanup()
-  $confirmRequest.set(null)
   vi.restoreAllMocks()
   vi.clearAllMocks()
 })
-
-// Removal goes through confirm() from @/store/confirm, so the host has to be
-// mounted for the prompt to render — same as in the real app shell.
-async function renderProvidersSettings() {
-  let result: ReturnType<typeof render>
-  await act(async () => {
-    result = render(
-      <>
-        <ProvidersSettings onClose={vi.fn()} onViewChange={vi.fn()} view="accounts" />
-        <ConfirmHost />
-      </>
-    )
-  })
-
-  return result!
-}
 
 describe('ProvidersSettings', () => {
   it('reads and saves API keys for the shared Settings target and reloads when it changes', async () => {
@@ -153,76 +120,6 @@ describe('ProvidersSettings', () => {
     }
   })
 
-  it('uses the settings target for account reads, removal and sign-in', async () => {
-    $settingsScopeOverride.set('beta')
-
-    try {
-      await renderProvidersSettings()
-      expect(getEnvVars).toHaveBeenCalledWith('beta')
-      expect(listOAuthProviders).toHaveBeenCalledWith('beta')
-      fireEvent.click(await screen.findByText('Nous Portal'))
-      expect(startManualProviderOAuth).toHaveBeenCalledWith('nous', 'beta')
-      fireEvent.click(await screen.findByRole('button', { name: 'Remove Nous Portal' }))
-      fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
-      await waitFor(() => expect(disconnectOAuthProvider).toHaveBeenCalledWith('nous', 'beta'))
-    } finally {
-      $settingsScopeOverride.set(null)
-    }
-  })
-
-  it('disconnects a connected provider account and refreshes the accounts list', async () => {
-    await renderProvidersSettings()
-
-    const remove = await screen.findByRole('button', { name: 'Remove Nous Portal' })
-    await act(async () => {
-      fireEvent.click(remove)
-    })
-
-    // Removal is confirmed first — nothing has been disconnected yet.
-    expect(await screen.findByRole('dialog')).toBeTruthy()
-    expect(disconnectOAuthProvider).not.toHaveBeenCalled()
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
-    })
-
-    await waitFor(() => expect(disconnectOAuthProvider).toHaveBeenCalledWith('nous', 'default'))
-    expect(listOAuthProviders).toHaveBeenCalledTimes(2)
-  })
-
-  it('leaves the account connected when the removal prompt is dismissed', async () => {
-    await renderProvidersSettings()
-
-    await act(async () => {
-      fireEvent.click(await screen.findByRole('button', { name: 'Remove Nous Portal' }))
-    })
-
-    await act(async () => {
-      fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
-    })
-
-    expect(disconnectOAuthProvider).not.toHaveBeenCalled()
-  })
-
-  it('does not offer removal for externally managed providers', async () => {
-    listOAuthProviders.mockResolvedValue({
-      providers: [
-        provider('qwen-oauth', true, {
-          cli_command: 'hermes auth add qwen-oauth',
-          disconnect_hint: "Use `hermes auth add qwen-oauth` or that provider's CLI to remove it.",
-          disconnectable: false,
-          flow: 'external',
-          name: 'Qwen (via Qwen CLI)'
-        })
-      ]
-    })
-
-    await renderProvidersSettings()
-
-    expect(await screen.findByText('Qwen Code')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Remove Qwen Code' })).toBeNull()
-  })
-
   it('renders a Keys card for a backend-tagged provider with no PROVIDER_GROUPS prefix', async () => {
     // A provider the backend catalog tags (provider/provider_label) but that has
     // no desktop PROVIDER_GROUPS prefix row must still render its own card —
@@ -235,8 +132,6 @@ describe('ProvidersSettings', () => {
         url: 'https://widgetai.example/keys'
       })
     })
-    listOAuthProviders.mockResolvedValue({ providers: [] })
-
     await act(async () => {
       render(<ProvidersSettings onClose={vi.fn()} onViewChange={vi.fn()} view="keys" />)
     })
@@ -267,8 +162,6 @@ describe('ProvidersSettings', () => {
         ]
       })
     })
-    listOAuthProviders.mockResolvedValue({ providers: [] })
-
     const { ProvidersSettings } = await import('./providers-settings')
     render(<ProvidersSettings onClose={vi.fn()} onViewChange={vi.fn()} view="keys" />)
 
@@ -321,8 +214,6 @@ describe('ProvidersSettings', () => {
         ]
       })
     })
-    listOAuthProviders.mockResolvedValue({ providers: [] })
-
     const { ProvidersSettings } = await import('./providers-settings')
     const { container } = render(<ProvidersSettings onClose={vi.fn()} onViewChange={vi.fn()} view="keys" />)
 
@@ -402,8 +293,6 @@ describe('ProvidersSettings', () => {
       ACME_API_KEY: keyVar({ provider: 'acme', provider_label: 'Acme' }),
       MIDDLE_API_KEY: keyVar({ provider: 'middle', provider_label: 'Middle' })
     })
-    listOAuthProviders.mockResolvedValue({ providers: [] })
-
     render(<ProvidersSettings onClose={vi.fn()} onViewChange={vi.fn()} view="keys" />)
 
     // Equal priority → alphabetical tiebreak: Acme, Middle, Zebra.
@@ -434,8 +323,6 @@ describe('ProvidersSettings', () => {
       ACME_API_KEY: keyVar({ description: 'Acme blurb', provider: 'acme', provider_label: 'Acme' }),
       ZEBRA_API_KEY: keyVar({ description: 'Zebra blurb', provider: 'zebra', provider_label: 'Zebra' })
     })
-    listOAuthProviders.mockResolvedValue({ providers: [] })
-
     render(
       <MemoryRouter initialEntries={['/settings?tab=providers&pview=keys&key=ZEBRA_API_KEY']}>
         <ProvidersSettings onClose={vi.fn()} onViewChange={vi.fn()} view="keys" />
@@ -453,8 +340,6 @@ describe('ProvidersSettings', () => {
     // lists a custom endpoint — so without this row there is no reachable
     // Desktop GUI path to add one. See issue #62817.
     getEnvVars.mockResolvedValue({})
-    listOAuthProviders.mockResolvedValue({ providers: [] })
-
     render(<ProvidersSettings onClose={vi.fn()} onViewChange={vi.fn()} view="keys" />)
 
     const row = await screen.findByText('Local / custom endpoint')
@@ -462,5 +347,44 @@ describe('ProvidersSettings', () => {
     fireEvent.click(row)
 
     await waitFor(() => expect(startManualLocalEndpoint).toHaveBeenCalledWith(null))
+  })
+
+  it('adds a custom API key for a relay from the API-keys page', async () => {
+    render(<ProvidersSettings onClose={vi.fn()} onViewChange={vi.fn()} view="keys" />)
+
+    fireEvent.click(await screen.findByText('Add custom API key'))
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'My relay' } })
+    fireEvent.change(screen.getByLabelText('API Base URL'), { target: { value: 'https://relay.example/v1' } })
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-relay' } })
+    fireEvent.change(screen.getByLabelText('Default Model'), { target: { value: 'deepseek-chat' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(saveCustomEndpoint).toHaveBeenCalled()
+
+      expect(saveCustomEndpoint.mock.calls.at(-1)?.[0]).toEqual(
+        expect.objectContaining({
+          api_key: 'sk-relay',
+          base_url: 'https://relay.example/v1',
+          model: 'deepseek-chat',
+          name: 'My relay'
+        })
+      )
+    })
+  })
+
+  it('fetches the model list for a custom API key', async () => {
+    render(<ProvidersSettings onClose={vi.fn()} onViewChange={vi.fn()} view="keys" />)
+
+    fireEvent.click(await screen.findByText('Add custom API key'))
+    fireEvent.change(screen.getByLabelText('API Base URL'), { target: { value: 'https://relay.example/v1' } })
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-relay' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch models' }))
+
+    await waitFor(() => expect(validateCustomEndpoint).toHaveBeenCalled())
+    await waitFor(() =>
+      expect((screen.getByLabelText('Default Model') as HTMLInputElement).value).toBe('deepseek-chat')
+    )
   })
 })

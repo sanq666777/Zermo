@@ -539,7 +539,6 @@ export const zhOverrides = {
     },
     nav: {
       providers: '提供方',
-      providerAccounts: '账号',
       providerApiKeys: 'API 密钥',
       providerCustomEndpoints: '自定义端点',
       providerLocalModels: '本地模型',
@@ -1205,7 +1204,7 @@ export const zhOverrides = {
       test: '测试',
       save: '保存',
       newEndpoint: '新建端点',
-      apiMode: 'API 模式',
+      apiMode: 'API 协议',
       autoDetect: '自动检测',
       couldNotLoad: '无法加载自定义端点',
       endpointSaved: '自定义端点已保存。',
@@ -1219,6 +1218,7 @@ export const zhOverrides = {
       deleteConfirm: name => `删除 ${name}？`,
       deleteFailed: '删除失败',
       title: '自定义端点',
+      intro: '连接中转站、自部署服务或其他兼容 OpenAI 的接口：填写接口地址、协议和模型。',
       deleteEndpoint: '删除端点',
       emptyDescription: '在下方添加兼容 OpenAI 的端点。',
       emptyTitle: '暂无自定义端点',
@@ -1889,6 +1889,20 @@ export const zhOverrides = {
         title: '本地 / 自定义端点',
         description: '将 Hermes 指向任意 OpenAI 兼容端点（Zyphra、vLLM、llama.cpp、Ollama 等）。'
       },
+      customApiKey: {
+        add: '添加自定义 API 密钥',
+        description: '中转站、聚合平台或任意兼容 OpenAI 的接口：填接口地址、密钥和模型。',
+        name: '名称',
+        baseUrl: '接口地址（Base URL）',
+        apiKey: 'API 密钥',
+        model: '默认模型',
+        fetchModels: '获取可用模型',
+        save: '保存',
+        cancel: '取消',
+        saved: '自定义 API 密钥已保存。',
+        saveFailed: '保存失败',
+        keySet: '已设置密钥'
+      },
       loading: '正在加载提供方...'
     },
     sessions: {
@@ -2443,8 +2457,8 @@ export const zhOverrides = {
       resetMemory: '重置记忆',
       resetUser: '重置画像',
       resetAll: '全部重置',
-      resetConfirm: target => `删除 ${target}？此操作不可撤销。`,
-      resetDone: files => `已删除 ${files}。`,
+      resetConfirm: target => `把 ${target} 归档并回到初见？会先备份；技能、例子和项目记忆保留。`,
+      resetDone: files => `已重置 ${files}；旧内容已备份。`,
       resetFailed: '记忆重置失败',
       actionStarted: name => `${name} 已启动 — 正在跟踪日志…`,
       actionFailed: name => `${name} 启动失败`,

@@ -1062,15 +1062,60 @@ def _previous_user_message_text(conversation_history: Optional[list[Any]]) -> st
     return ""
 
 
+_EXAMPLE_REQUEST_WORDS = ("例子", "案例", "先例", "以前怎么", "以前是", "类似", "参考", "上次")
+_EXAMPLE_INJECT_MAX_CHARS = 1200
+
+
+def _example_recall_text(query: str) -> str:
+    """Core example-library recall: only when the person explicitly asks for a comparable case.
+
+    The example-library plugin used to do this in ``pre_llm_call``; the cards are core
+    files now, so the trigger lives here. Injecting on every turn would turn the context
+    into noise, so an explicit word must appear and at most two cards are added.
+    """
+    if not query or len(query) < 8:
+        return ""
+    if not any(word in query for word in _EXAMPLE_REQUEST_WORDS):
+        return ""
+    try:
+        from agent.example_library import ExampleLibrary
+        from hermes_constants import get_hermes_home
+
+        text = ExampleLibrary(get_hermes_home()).recall_text(query, limit=2)
+    except Exception:
+        logger.debug("example recall skipped", exc_info=True)
+        return ""
+    if not text:
+        return ""
+    block = (
+        "【例子库】下面是从以前真实案例里翻到的，带有当时的理由，供参考，不是规矩：\n"
+        + text.strip()
+    )
+    if len(block) > _EXAMPLE_INJECT_MAX_CHARS:
+        block = block[: _EXAMPLE_INJECT_MAX_CHARS - 1] + "…"
+    return block
+
+
 def _memory_turn_start_and_prefetch(
     agent: Any, original_user_message: Any, turn_author: Optional[dict[str, Any]], previous_message: str,
 ) -> str:
-    """Notify memory providers of the new turn, then prefetch external memory once
-    before the tool loop (skipped on trivial prompts with no semantic signal).
-    Returns the prefetch text (``""`` when nothing was injected)."""
-    if not agent._memory_manager:
-        return ""
+    """Notify memory providers of the new turn, then recall memory once before the
+    tool loop (skipped on trivial prompts with no semantic signal).
+
+    Built-in recall is file-first and independent of any external provider: it brings
+    in mid-session writes, daily notes and relevant archived wording that the frozen
+    MEMORY/USER snapshot cannot contain. Returns the combined recall text (``""``
+    when nothing was injected)."""
     _query = _memory_query_text(original_user_message)
+    trivial = is_trivial_prompt(_query)
+    builtin_recall = ""
+    store = getattr(agent, "_memory_store", None)
+    if store is not None and _query and not trivial:
+        with suppress(Exception):
+            builtin_recall = store.recall_context(_query) or ""
+    example_recall = "" if trivial else _example_recall_text(_query)
+    if not agent._memory_manager:
+        return "\n\n".join(part for part in (builtin_recall, example_recall) if part)
     # The author rides along so a provider can attribute THIS turn, not whoever opened the session.
     _author = turn_author if isinstance(turn_author, dict) else {}
     with suppress(Exception):
@@ -1083,7 +1128,7 @@ def _memory_turn_start_and_prefetch(
         )
     ext_prefetch_cache = ""
     with suppress(Exception):
-        if not is_trivial_prompt(_query):
+        if not trivial:
             ext_prefetch_cache = agent._memory_manager.prefetch_all(_query, session_id=agent.session_id) or ""
     # Deterministic recall indicator via _emit_status so the model can't silently
     # drop injected memory.
@@ -1092,7 +1137,7 @@ def _memory_turn_start_and_prefetch(
             _recall_indicator = agent._memory_manager.describe_recall()
             if _recall_indicator:
                 agent._emit_status(_recall_indicator)
-    return ext_prefetch_cache
+    return "\n\n".join(part for part in (builtin_recall, example_recall, ext_prefetch_cache) if part)
 
 
 def _stamp_api_content_sidecar(

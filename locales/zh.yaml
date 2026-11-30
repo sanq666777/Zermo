@@ -3560,6 +3560,8 @@ display:
     skill_message_verbose: "📝 {message}"
     skill_action: "技能{action}"
     label_updated: "{label}已更新"
+    writing_updated: "写作已更新：{preview}"
+    personality_updated: "性格长了一点：{preview}"
     skill_result: "技能 '{name}' {verb}{path}"
     skill_verb:
       created: "已创建"
@@ -3572,6 +3574,8 @@ display:
       skill: "技能"
       memory: "记忆"
       user: "用户画像"
+      writing: "写作"
+      personality: "性格"
     summary_cli: "  💾 自我改进回顾：{summary}"
     summary_callback: "💾 自我改进回顾：{summary}"
     aux_failure_label: "后台审查"

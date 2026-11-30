@@ -16,7 +16,7 @@ export interface SettingsSearchTarget {
   field?: string
   key?: string
   keysView?: CredentialSettingsView
-  providerView?: 'accounts' | 'custom-endpoints' | 'keys'
+  providerView?: 'custom-endpoints' | 'keys'
   setting?: string
   view: SettingsView
 }

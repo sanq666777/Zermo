@@ -65,7 +65,14 @@ def identity_environment(request: BuildRequest, variant: str, inherited: Mapping
         for key in ("HERMES_BUILD_COMMIT", "HERMES_PAYLOAD_TAG", "GITHUB_REF_NAME"):
             env.pop(key, None)
     elif request.tag is None:
-        env["HERMES_BUILD_COMMIT"] = request.commit
+        # Zero's portable zip ships under the stable identity (Hermes.exe, no
+        # commit suffix in the product name or AppUserModelID) while still
+        # building from a pinned commit. The stamp stays "local", so the baked
+        # identity is what a local desktop build produces.
+        if inherited.get("HERMES_ZERO_PORTABLE_IDENTITY") == "1":
+            env.pop("HERMES_BUILD_COMMIT", None)
+        else:
+            env["HERMES_BUILD_COMMIT"] = request.commit
         env.pop("HERMES_PAYLOAD_TAG", None)
         env.pop("GITHUB_REF_NAME", None)
     else:

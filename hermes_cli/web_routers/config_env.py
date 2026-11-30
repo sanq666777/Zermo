@@ -244,8 +244,10 @@ def _catalog_provider_env_metadata() -> dict:
         if not any(profile.get("provider") == entry.get("provider") for profile in profiles):
             profiles.append(_profile(entry))
 
+    from hermes_cli.zero_providers import is_hidden_provider
+
     for d in provider_catalog():
-        if d.tab != "keys":
+        if d.tab != "keys" or is_hidden_provider(d.slug):
             continue
         # API-key vars: the first is the primary (password) field; aliases are
         # kept as additional password fields so users can clear them too.

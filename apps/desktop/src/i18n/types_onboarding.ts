@@ -11,9 +11,7 @@ export interface OnboardingTranslations {
   otherProviders: string
   haveApiKey: string
   chooseLater: string
-  recommended: string
   connected: string
-  featuredPitch: string
   fireworksPitch: string
   localModelsTitle: string
   localModelsPitch: string

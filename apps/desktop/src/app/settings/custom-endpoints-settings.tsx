@@ -347,6 +347,9 @@ export function CustomEndpointsSettings({ onConfigSaved, onMainModelChanged }: C
       <div className="space-y-6">
         <section>
           <SectionHeading icon={Globe} meta={`${endpoints.length}`} page title={t.settings.customEndpoints.title} />
+          <p className="mb-3 text-[length:var(--conversation-caption-font-size)] leading-5 text-muted-foreground">
+            {ce.intro}
+          </p>
           <div className="divide-y divide-border/40 rounded-md border border-border/50">
             {endpoints.length ? (
               endpoints.map(endpoint => (
@@ -441,15 +444,15 @@ export function CustomEndpointsSettings({ onConfigSaved, onMainModelChanged }: C
                 value={form.baseUrl}
               />
             </label>
-            <fieldset className="grid min-w-0 gap-1.5 text-xs text-muted-foreground">
-              <legend className="mb-1.5">{ce.apiMode}</legend>
-              <SegmentedControl
-                className="w-full max-w-full"
-                onChange={apiMode => setForm(current => ({ ...current, apiMode }))}
-                options={apiModeOptions}
-                value={form.apiMode}
+            <label className="grid gap-1.5 text-xs text-muted-foreground">
+              {ce.fields.apiKey}
+              <Input
+                onChange={event => setForm(current => ({ ...current, apiKey: event.target.value }))}
+                placeholder={form.id ? ce.fields.apiKeyNewPlaceholder : ce.fields.apiKeyPlaceholder}
+                type="password"
+                value={form.apiKey}
               />
-            </fieldset>
+            </label>
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
               <label className="grid gap-1.5 text-xs text-muted-foreground">
                 {ce.fields.defaultModel}
@@ -470,15 +473,15 @@ export function CustomEndpointsSettings({ onConfigSaved, onMainModelChanged }: C
                 />
               </label>
             </div>
-            <label className="grid gap-1.5 text-xs text-muted-foreground">
-              {ce.fields.apiKey}
-              <Input
-                onChange={event => setForm(current => ({ ...current, apiKey: event.target.value }))}
-                placeholder={form.id ? ce.fields.apiKeyNewPlaceholder : ce.fields.apiKeyPlaceholder}
-                type="password"
-                value={form.apiKey}
+            <fieldset className="grid min-w-0 gap-1.5 text-xs text-muted-foreground">
+              <legend className="mb-1.5">{ce.apiMode}</legend>
+              <SegmentedControl
+                className="w-full max-w-full"
+                onChange={apiMode => setForm(current => ({ ...current, apiMode }))}
+                options={apiModeOptions}
+                value={form.apiMode}
               />
-            </label>
+            </fieldset>
             <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
               <label className="flex items-center gap-2">
                 <Checkbox

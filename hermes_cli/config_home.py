@@ -1,8 +1,11 @@
 """Directory initialization and storage diagnostics for the active Hermes home."""
 
+import logging
 import os
 from pathlib import Path
 from hermes_constants import mkdir_under_hermes_home
+
+logger = logging.getLogger(__name__)
 
 
 class HomeInitializationError(RuntimeError):
@@ -74,6 +77,13 @@ def initialize_home(home: Path, subdirs: tuple[str, ...], ensured: set[str]) -> 
                 f"Cannot initialize Hermes home {home}: {exc}. "
                 "Check storage availability and access permissions."
             ) from exc
+        # The root profile also gets its first-meet seeds, so reset works before any
+        # dashboard visit. A customized seed is never overwritten.
+        try:
+            from hermes_cli.first_meet import ensure_seeds
+            ensure_seeds(home)
+        except Exception:
+            logger.warning("first-meet seeds could not be written", exc_info=True)
     finally:
         if old_umask is not None:
             os.umask(old_umask)

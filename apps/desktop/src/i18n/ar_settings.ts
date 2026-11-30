@@ -113,7 +113,6 @@ export const arSettings = {
     },
     nav: {
       providers: 'المزودون',
-      providerAccounts: 'الحسابات',
       providerApiKeys: 'مفاتيح API',
       gateway: 'البوابة',
       apiKeys: 'الأدوات والمفاتيح',
@@ -968,6 +967,20 @@ export const arSettings = {
       localEndpoint: {
         title: 'نقطة نهاية محلية',
         description: 'استخدم خادما محليا أو نقطة نهاية متوافقة مع OpenAI لهذا المزود.'
+      },
+      customApiKey: {
+        add: 'إضافة مفتاح API مخصص',
+        description: 'مرحّل/مجمّع أو أي API متوافق مع OpenAI: أدخل عنوان URL الأساسي والمفتاح والطراز.',
+        name: 'الاسم',
+        baseUrl: 'عنوان URL الأساسي',
+        apiKey: 'مفتاح API',
+        model: 'الطراز الافتراضي',
+        fetchModels: 'جلب الطرازات',
+        save: 'حفظ',
+        cancel: 'إلغاء',
+        saved: 'تم حفظ مفتاح API المخصص.',
+        saveFailed: 'فشل الحفظ',
+        keySet: 'المفتاح مضبوط'
       },
       loading: 'جار تحميل المزودين...'
     },

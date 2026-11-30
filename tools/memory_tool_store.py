@@ -192,6 +192,9 @@ class MemoryStore:
         self.memory_char_limit, self.user_char_limit = memory_char_limit, user_char_limit
         self.memory_enabled, self.user_profile_enabled = memory_enabled, user_profile_enabled
         self._system_prompt_snapshot: dict[str, str] = {"memory": "", "user": ""}
+        # Entry bodies frozen into the prompt at load; per-turn recall only adds what is NOT
+        # here (mid-session writes, daily notes, archived old wording).
+        self._snapshot_entries: dict[str, set[str]] = {"memory": set(), "user": set()}
         self._consolidation_failures = 0  # per turn; reset by reset_consolidation_failures()
 
     # Per-turn counter of failed at-capacity consolidation attempts; reset at each turn boundary by
@@ -256,6 +259,43 @@ class MemoryStore:
                                "further additions are blocked until it is back under the limit.",
                                path.name, count, limit)
             self._system_prompt_snapshot[target] = self._render_block(target, [_sanitize(e, path.name) for e in entries])
+            self._snapshot_entries[target] = set(entries)
+
+        # File-first index: rebuild happens here (and after every write), so hand edits are
+        # absorbed on the next load and a deleted index.db is recreated without data loss.
+        with suppress(Exception):
+            from agent.memory_index import MemoryIndex
+
+            MemoryIndex(self._path_for("memory").parent).ensure()
+
+    def recall_context(self, query: str, *, limit: int = 3, budget_chars: int = 1600) -> str:
+        """Per-turn recalled memory not already frozen into the prompt.
+
+        Includes mid-session writes, ``memories/daily`` notes and relevant superseded
+        wording from ``memories/archive`` (the old line is labelled obsolete). The
+        frozen MEMORY/USER snapshot is excluded so recall never repeats the prompt.
+        """
+        if not query or not query.strip():
+            return ""
+        try:
+            from agent.memory_index import MemoryIndex
+
+            index = MemoryIndex(self._path_for("memory").parent)
+            exclude = self._snapshot_entries["memory"] | self._snapshot_entries["user"]
+            hits = index.recall(query, exclude=exclude, limit=limit, budget_chars=budget_chars)
+            if not hits:
+                return ""
+            index.record_use(hit.rowid for hit in hits)
+        except Exception as exc:  # recall must never block a turn
+            logger.debug("builtin memory recall failed: %s", exc)
+            return ""
+        labels = {"user": "用户", "memory": "记忆"}
+        lines = []
+        for hit in hits:
+            where = "当日记事" if hit.source == "daily" else ("已过时" if hit.status == "superseded" or hit.source == "archive" else labels.get(hit.target, "记忆"))
+            when = f" · {hit.when[:10]}" if hit.when else ""
+            lines.append(f"- [{where} · {hit.kind}{when}] {hit.body}")
+        return "\n".join(lines)
 
     @staticmethod
     @contextmanager
@@ -398,7 +438,46 @@ class MemoryStore:
 
             mkdir_under_hermes_home(path.parent)
             self._write_file(path, result[0])
+            self._after_write(target, before, result[0], extra_fields)
             return self._success_response(target, result[1], **extra_fields)
+
+    def _after_write(self, target: str, before: list[str], after: list[str],
+                     extra_fields: dict[str, Any]) -> None:
+        """Archive what a successful write removed/rewrote, then refresh the index.
+
+        Both steps are best-effort: the memory file is already safely written, and an
+        archive or index failure must not turn that success into an error.
+        """
+        from contextlib import suppress
+
+        from agent.memory_index import MemoryIndex, archive_entry
+
+        memories = self._path_for(target).parent
+        archived: set[str] = set()
+
+        def _archive(entry: Any, reason: str, superseded_by: str = "") -> None:
+            if not isinstance(entry, str) or not entry.strip() or entry in archived:
+                return
+            archived.add(entry)
+            archive_entry(memories, entry, reason=reason, superseded_by=superseded_by)
+
+        for item in extra_fields.pop("_archive", []) or []:
+            with suppress(Exception):
+                old, reason, by = item
+                _archive(old, reason, by)
+        for key, reason in (("replaced_entry", "edited"), ("patched_entry_before", "edited")):
+            _archive(extra_fields.get(key), reason)
+        for key, reason in (("replaced_entries", "edited"), ("removed_entries", "removed"),
+                            ("patched_entries", "edited")):
+            values = extra_fields.get(key)
+            if isinstance(values, dict):
+                for entry in values.values():
+                    _archive(entry, reason)
+        for entry in before:
+            if entry not in after:
+                _archive(entry, "removed")
+        with suppress(Exception):
+            MemoryIndex(memories).ensure(force=True)
 
     def add(self, target: str, content: str) -> dict[str, Any]:
         """Append a new entry. Returns error if it would exceed the char limit."""
@@ -411,6 +490,28 @@ class MemoryStore:
         def _add(entries, limit):
             if content in entries:
                 return self._success_response(target, "Entry already exists (no duplicate added).")
+            # Conflict resolution: a corrected fact replaces the old wording instead of
+            # sitting beside it. Near-identical wording is updated in place; the old line
+            # goes to memories/archive/YYYY-MM.md with a reason.
+            conflict = None
+            with suppress(Exception):
+                from agent.memory_index import find_conflict
+
+                conflict = find_conflict(entries, content)
+            if conflict:
+                if conflict["blocked"]:
+                    return _error(
+                        f"This entry conflicts with a protected memory ('{conflict['entry'][:80]}'). "
+                        "Use memory(action='replace', old_text=<that entry>) to change the settled core deliberately.",
+                        "conflict", matched_entry=conflict["entry"])
+                replaced = entries[: conflict["index"]] + [content] + entries[conflict["index"] + 1:]
+                if len(ENTRY_DELIMITER.join(replaced)) > limit:
+                    return self._failure_with_entries(target, (
+                        f"Superseding the near-duplicate '{conflict['entry'][:60]}' with this entry would "
+                        f"put memory at {len(ENTRY_DELIMITER.join(replaced)):,}/{limit:,} chars. Shorten it or "
+                        "remove other stale entries in the same batch."))
+                return replaced, "Entry superseded an outdated near-duplicate (old wording archived).", {
+                    "_archive": [(conflict["entry"], "superseded", content)]}
             if len(ENTRY_DELIMITER.join(entries + [content])) > limit:
                 return self._add_overflow(target, content, limit)
             return entries + [content], "Entry added."

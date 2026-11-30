@@ -767,7 +767,6 @@ export const en: Translations = {
     },
     nav: {
       providers: 'Providers',
-      providerAccounts: 'Accounts',
       providerApiKeys: 'API keys',
       providerCustomEndpoints: 'Custom Endpoints',
       providerLocalModels: 'Local Models',
@@ -1153,7 +1152,7 @@ export const en: Translations = {
       test: 'Test',
       save: 'Save',
       newEndpoint: 'New endpoint',
-      apiMode: 'API Mode',
+      apiMode: 'API Protocol',
       autoDetect: 'Auto-detect',
       couldNotLoad: 'Could not load custom endpoints',
       endpointSaved: 'Custom endpoint saved.',
@@ -1167,6 +1166,7 @@ export const en: Translations = {
       deleteConfirm: name => `Delete ${name}?`,
       deleteFailed: 'Delete failed',
       title: 'Custom Endpoints',
+      intro: 'Connect a relay, self-hosted service, or any OpenAI-compatible API: enter the base URL, protocol, and model.',
       deleteEndpoint: 'Delete endpoint',
       emptyDescription: 'Add an OpenAI-compatible endpoint below.',
       emptyTitle: 'No custom endpoints',
@@ -1906,6 +1906,20 @@ export const en: Translations = {
         title: 'Local / custom endpoint',
         description: 'Point Hermes at any OpenAI-compatible endpoint (Zyphra, vLLM, llama.cpp, Ollama, etc).'
       },
+      customApiKey: {
+        add: 'Add custom API key',
+        description: 'Relay/aggregator or any OpenAI-compatible API: enter the base URL, key, and model.',
+        name: 'Name',
+        baseUrl: 'API Base URL',
+        apiKey: 'API Key',
+        model: 'Default Model',
+        fetchModels: 'Fetch models',
+        save: 'Save',
+        cancel: 'Cancel',
+        saved: 'Custom API key saved.',
+        saveFailed: 'Save failed',
+        keySet: 'Key set'
+      },
       loading: 'Loading providers...'
     },
     sessions: {
@@ -2518,8 +2532,8 @@ export const en: Translations = {
       resetMemory: 'Reset memory',
       resetUser: 'Reset profile',
       resetAll: 'Reset both',
-      resetConfirm: target => `Delete ${target}? This cannot be undone.`,
-      resetDone: files => `Deleted ${files}.`,
+      resetConfirm: target => `Archive ${target} and return it to first-meet? A backup is kept; skills, examples and project memory stay.`,
+      resetDone: files => `Reset ${files}; the old content is backed up.`,
       resetFailed: 'Memory reset failed',
       actionStarted: name => `${name} started — tailing log...`,
       actionFailed: name => `${name} failed to start`,

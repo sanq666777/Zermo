@@ -322,7 +322,10 @@ def test_unnamed_profile_still_means_the_launch_profile_on_a_single_profile_host
     resp = client.post("/api/memory/reset", json={"target": "all"})
 
     assert resp.status_code == 200, resp.text
-    assert not (homes["launch"] / "memories" / "MEMORY.md").exists()
+    # Reset is new-instance semantics: project memory stays, the person is forgotten.
+    assert (homes["launch"] / "memories" / "MEMORY.md").exists()
+    assert (homes["launch"] / "first-meet" / "USER.md").exists()
+    assert (homes["launch"] / "backups").is_dir()
     assert (homes["worker_beta"] / "memories" / "MEMORY.md").exists()
 
 

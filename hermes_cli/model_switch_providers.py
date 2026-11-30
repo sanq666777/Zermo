@@ -844,8 +844,11 @@ def _lap_lmstudio_row(b: _PickerBuild, user_providers: dict) -> None:
 def _lap_builtin_rows(b: _PickerBuild, data: dict, user_providers: dict) -> None:
     """Section 1: models.dev-mapped providers with api_key auth."""
     from hermes_cli.model_switch import _declared_model_ids, _scoped_key_env
+    from hermes_cli.zero_providers import is_hidden_provider
     from agent.models_dev import get_provider_info
     for hermes_id, mdev_id, pconfig, env_vars in _iter_builtin_candidates(data, b.excluded, b.seen_slugs):
+        if is_hidden_provider(hermes_id):
+            continue
         # Per-profile scope, never raw os.environ: a secondary profile's picker otherwise listed the
         # LAUNCH profile's env-keyed providers and hid its own .env-keyed ones.
         if not (_any_env(env_vars, _scoped_key_env) or _raw_pool_usable(hermes_id, for_picker=b.for_picker)):
@@ -914,10 +917,12 @@ def _lap_overlay_rows(b: _PickerBuild, data: dict, user_providers: dict) -> None
     from hermes_cli.providers import hermes_overlays
 
     # Overlay keys may be models.dev IDs while config.yaml uses Hermes IDs.
+    from hermes_cli.zero_providers import is_hidden_provider
+
     mdev_to_hermes = {v: k for k, v in models_dev_provider_map().items()}
     for pid, overlay in hermes_overlays().items():
         hermes_slug = mdev_to_hermes.get(pid, pid)
-        if _skip(b.seen_slugs, b.excluded, pid, hermes_slug):
+        if _skip(b.seen_slugs, b.excluded, pid, hermes_slug) or is_hidden_provider(hermes_slug):
             continue
         if not _overlay_has_creds(b, pid, hermes_slug, overlay):
             continue
@@ -952,8 +957,10 @@ def _lap_canonical_rows(b: _PickerBuild) -> None:
     """Section 2b: CANONICAL_PROVIDERS missed by sections 1/2."""
     from hermes_cli.auth import PROVIDER_REGISTRY
     from hermes_cli.models import CANONICAL_PROVIDERS
+    from hermes_cli.zero_providers import is_hidden_provider
+
     for cp in CANONICAL_PROVIDERS:
-        if _skip(b.seen_slugs, b.excluded, cp.slug):
+        if _skip(b.seen_slugs, b.excluded, cp.slug) or is_hidden_provider(cp.slug):
             continue
         cp_config = PROVIDER_REGISTRY.get(cp.slug)
         has_creds = False
@@ -1192,6 +1199,7 @@ def _build_curated_lists(current_provider: str, current_base_url: str, current_m
     Ollama Cloud, LM Studio live probe). ``non_blocking`` (GUI read path) takes cached Ollama Cloud
     ids and warms them in the background rather than waiting on an 8s probe (#114215)."""
     from hermes_cli.models import OPENROUTER_MODELS, _PROVIDER_MODELS, get_curated_nous_model_ids
+    from hermes_cli.zero_providers import is_hidden_provider
     curated: dict[str, list[str]] = dict(_PROVIDER_MODELS)
     curated["openrouter"] = [mid for mid, _ in OPENROUTER_MODELS]
     # Plugin profiles without a built-in row: this home's static_models, else fallback_models, are the
@@ -1201,7 +1209,9 @@ def _build_curated_lists(current_provider: str, current_base_url: str, current_m
         if not curated.get(_pp.name) and (rows := list(_pp.static_models or _pp.fallback_models)):
             curated[_pp.name] = rows
     # Remote manifest so new Portal models surface without a release; in-repo snapshot fallback.
-    curated["nous"] = get_curated_nous_model_ids()
+    # Zero omits the Portal row entirely, so skip its manifest fetch too.
+    if not is_hidden_provider("nous"):
+        curated["nous"] = get_curated_nous_model_ids()
     if "ollama-cloud" not in curated:
         from hermes_cli.models import fetch_ollama_cloud_models
         # Read path: cache only; the row's own SWR refresh (cached_provider_model_ids) warms it.
@@ -1294,6 +1304,8 @@ def list_authenticated_providers(
     # so no thread pool is joined and no probe can hold up the response.
     prefetch_slugs = ([] if (refresh or non_blocking_catalogs)
                       else _collect_authed_provider_slugs(data, b.curated, excluded_providers or []))
+    from hermes_cli.zero_providers import is_hidden_provider
+    prefetch_slugs = [slug for slug in prefetch_slugs if not is_hidden_provider(slug)]
     if len(prefetch_slugs) > 3:
         try:
             _prefetch_provider_models_parallel(prefetch_slugs)
@@ -1347,6 +1359,12 @@ def _finalize_picker_rows(results: list, user_providers, current_model: str) -> 
                 row["models"] = [current_model, *models]
                 row["total_models"] = row.get("total_models", len(models)) + 1
             break
+
+    # Zero fork: the hosted Nous Portal is not offered, so its row never reaches a picker.
+    # The provider itself stays registered for old configs (see hermes_cli/zero_providers.py).
+    from hermes_cli.zero_providers import filter_hidden_providers
+
+    results = filter_hidden_providers(results)
 
     # Current provider first, then by model count descending
     results.sort(key=lambda r: (not r["is_current"], -r["total_models"]))

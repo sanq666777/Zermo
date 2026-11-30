@@ -3669,6 +3669,8 @@ display:
     skill_message_verbose: "📝 {message}"
     skill_action: "Skill {action}"
     label_updated: "{label} updated"
+    writing_updated: "Writing updated: {preview}"
+    personality_updated: "Personality grew: {preview}"
     skill_result: "Skill '{name}' {verb}{path}"
     skill_verb:
       created: "created"
@@ -3681,6 +3683,8 @@ display:
       skill: "Skill"
       memory: "Memory"
       user: "User profile"
+      writing: "Writing"
+      personality: "Personality"
     summary_cli: "  💾 Self-improvement review: {summary}"
     summary_callback: "💾 Self-improvement review: {summary}"
     aux_failure_label: "background review"

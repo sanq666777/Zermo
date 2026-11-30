@@ -33,7 +33,11 @@ if (!['', 'light', 'bundled', 'store'].includes(variant)) {
 // MSIX package identity. The Store re-signs on submission.
 const store = variant === 'store'
 const light = variant === 'light'
-const name = variants[store ? 'bundled' : (variant || '')]
+// Zero's portable zip keeps the stable "Hermes" identity (Hermes.exe, shared
+// userData, com.nousresearch.hermes) even though it is a bundled build; the
+// bundled identity's "Hermes Agent" name is for side-by-side upstream use.
+const zeroPortable = process.env.HERMES_ZERO_PORTABLE_IDENTITY === '1'
+const name = zeroPortable ? variants[''] : variants[store ? 'bundled' : (variant || '')]
 
 // The electron-updater feed channel this build PUBLISHES to. A canary
 // tag (canary.YYYYMMDDTHHMMSSZ-vX.Y.Z) writes canary.yml / light-canary.yml;

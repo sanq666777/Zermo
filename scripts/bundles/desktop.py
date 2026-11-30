@@ -98,7 +98,13 @@ def _build_prepared(prepared, builder_args: list[str], variant: str | None) -> N
     if request.release_epoch is not None:
         env["HERMES_RELEASE_EPOCH"] = str(request.release_epoch)
     desktop = repo / "apps/desktop"
-    targets = {"win32": ["--win", "msix"], "darwin": ["--mac", "dmg", "zip"], "linux": ["--linux", "AppImage"]}[sys.platform]
+    # A portable folder (win-unpacked / *.app / linux-unpacked) is what the
+    # Hermes-Zero zip ships. Installer formats stay the default for releases.
+    if os.environ.get("HERMES_DESKTOP_DIR_ONLY") == "1":
+        targets = ["--dir"]
+    else:
+        targets = {"win32": ["--win", "msix"], "darwin": ["--mac", "dmg", "zip"],
+                   "linux": ["--linux", "AppImage"]}[sys.platform]
     package_args = ["--prepared", str(prepared.packager), "--native-deps", str(prepared.native),
                     *targets, f"-c.extraMetadata.version={request.version}"]
     run([node, "scripts/run-electron-builder.mjs", "--validate-only", *package_args, *builder_args],

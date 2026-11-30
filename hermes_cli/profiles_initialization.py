@@ -105,6 +105,11 @@ def finish_profile_layout(profile_dir: Path, *, no_skills: bool, clone_all: bool
         from hermes_cli.default_soul import DEFAULT_SOUL_MD
         _seed_file_if_missing(profile_dir / "SOUL.md", DEFAULT_SOUL_MD)
 
+    # New-instance seeds: every bot can be reset back to "first meet" without losing ability.
+    with contextlib.suppress(Exception):
+        from hermes_cli.first_meet import ensure_seeds
+        ensure_seeds(profile_dir)
+
     # Opt-out marker read by seed_profile_skills() and `hermes update`'s all-profile sync
     # (the feature still works via the empty skills/ dir if this fails).
     if no_skills:
