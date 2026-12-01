@@ -322,7 +322,12 @@ def search_deep(memories_dir: Path, query: str, *, limit: int = 3,
             if existing is None or score > existing.score:
                 best[body] = Recalled(body=body, target="deep", source="deep", status="deep",
                                       kind="fact", when=when, score=score)
-    return sorted(best.values(), key=lambda item: item.score, reverse=True)[:limit]
+    result = sorted(best.values(), key=lambda item: item.score, reverse=True)[:limit]
+    if result:
+        logger.info("[deep-dive] hits=%d query=%r", len(result), (query or "")[:60])
+    else:
+        logger.debug("[deep-dive] hits=0 query=%r", (query or "")[:60])
+    return result
 
 
 # ---------------------------------------------------------------------------

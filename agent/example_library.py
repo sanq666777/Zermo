@@ -559,6 +559,8 @@ class ExampleLibrary:
         })
         path.write_text(self._render_card(card), encoding="utf-8", newline="\n")
         self.rebuild()
+        logger.info("[example-score] uid=%s verdict=%s weight=%.2f status=%s",
+                    row["uid"], verdict, weight, status)
         return {"ok": True, "uid": row["uid"], "weight": round(weight, 2), "status": status,
                 "note": _clip(note, 300)}
 

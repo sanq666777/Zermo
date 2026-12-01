@@ -9,10 +9,13 @@ the desktop or in ``.env`` instead.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Any
 
 from tools.registry import registry
+
+logger = logging.getLogger(__name__)
 
 # Env-var shaped, uppercase, long enough to be a real credential name.
 _NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]{2,63}$")
@@ -45,6 +48,7 @@ REQUEST_SECRET_SCHEMA = {
 def request_secret(name: str = "", purpose: str = "") -> dict[str, Any]:
     """Open the secure capture card; the answer goes straight to ``.env``."""
     name = (name or "").strip()
+    logger.info("[secret-card] requested name=%s", name)
     if not _NAME_RE.match(name):
         return {"success": False, "stored_as": name, "message": (
             "变量名要用大写字母、数字和下划线，以字母开头，3-64 位，例如 DOUYIN_PASSWORD。")}
@@ -63,6 +67,7 @@ def request_secret(name: str = "", purpose: str = "") -> dict[str, Any]:
     if name in (result.get("missing_names") or []):
         return {"success": False, "stored_as": name,
                 "message": "没有拿到值；请在桌面端的密码卡里填写，或写进 .env。"}
+    logger.info("[secret-card] stored_as=%s", name)
     return {"success": True, "stored_as": name}
 
 

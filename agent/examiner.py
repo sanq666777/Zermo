@@ -17,6 +17,7 @@ from __future__ import annotations
 import glob
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -29,6 +30,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
+
+logger = logging.getLogger(__name__)
 
 EXAM_DIRNAME = "exam"
 SEED_CASES_DIR = Path(__file__).resolve().parent.parent / "evals" / "zero"
@@ -686,6 +689,8 @@ def _write_result_row(name: str, args: dict, outcome: Any) -> dict[str, Any]:
             row["dryRun"] = bool(job.get("dryRun"))
     else:
         row["success"] = True
+    logger.info("[write-results] tool=%s success=%s target=%s path=%s",
+                name, row.get("success"), row.get("target", ""), row.get("path", ""))
     return row
 
 
@@ -702,21 +707,40 @@ def worker_main(case_path: str, out_path: str) -> int:
     try:
         if not home.is_dir():
             raise ExamError("HERMES_HOME 不是一个目录")
+        from agent import inline_tool_executors
         from hermes_cli.plugins import discover_plugins
         discover_plugins()
         from tools.registry import registry
 
         original_dispatch = registry.dispatch
 
-        def _record(name, args, **kwargs):
+        def _record_call(name, args, outcome):
             dispatched.append({"name": name, "args": args})
-            outcome = original_dispatch(name, args, **kwargs)
             if name in WRITE_RESULT_TOOLS:
                 write_results.append(_write_result_row(name, args, outcome))
+
+        def _record(name, args, **kwargs):
+            outcome = original_dispatch(name, args, **kwargs)
+            _record_call(name, args, outcome)
             return outcome
 
         registry.dispatch = _record  # type: ignore[method-assign]
-        restore_dispatch = lambda: setattr(registry, "dispatch", original_dispatch)  # noqa: E731
+        # ``memory`` is served by an inline executor on the agent loop and never reaches
+        # registry.dispatch, so its write outcome must be recorded at that seam too.
+        original_inline = dict(inline_tool_executors.INLINE_TOOL_EXECUTORS)
+        for _name in sorted(WRITE_RESULT_TOOLS & set(original_inline)):
+            _base = original_inline[_name]
+
+            def _record_inline(agent, args, ctx, *, _name=_name, _base=_base):
+                outcome = _base(agent, args, ctx)
+                _record_call(_name, args, outcome)
+                return outcome
+
+            inline_tool_executors.INLINE_TOOL_EXECUTORS[_name] = _record_inline
+
+        def restore_dispatch():
+            setattr(registry, "dispatch", original_dispatch)
+            inline_tool_executors.INLINE_TOOL_EXECUTORS.update(original_inline)
         baseline = _snapshot_for(case, home)
         agent = _build_agent()
         history: list[dict[str, Any]] = []

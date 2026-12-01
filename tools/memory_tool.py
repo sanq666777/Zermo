@@ -286,6 +286,7 @@ def _memory_tool(action, target, content, old_text, new_text, operations, store,
     from agent.review_signals import writes_blocked
 
     if writes_blocked():
+        logger.info("[no-learn] rejected write target=%s reason=test_mode", target)
         return "rejected", tool_error("测试模式，不写入长期记忆", success=False, reason="test_mode")
     # An omitted optional string can arrive as "" (#90468): let the new_text alias fill it.
     if not content and new_text:

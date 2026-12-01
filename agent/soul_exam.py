@@ -132,6 +132,8 @@ def merge_lines_into_soul(soul_path: str | Path, candidate_lines: list[str], *,
     existing = [line for line in lines[start + 1:end] if line.strip().startswith("- ")] if start >= 0 else []
     wanted = [line for line in candidate_lines if line.strip() and line not in existing]
     if start >= 0 and len(existing) + len(wanted) > SOUL_MAX_ENTRIES:
+        logger.info("[soul-cap] refuse existing=%d wanted=%d max=%d",
+                    len(existing), len(wanted), SOUL_MAX_ENTRIES)
         return {"success": False, "error": "成长条目已满，等代谢提炼。",
                 "reason": "soul_full"}
     if start < 0:
@@ -225,6 +227,8 @@ def _filter_candidates(base: Path, stamp: str, rows: list[dict[str, str]],
             continue
         kept.append(path)
     if dropped:
+        logger.info("[exam-gate] dropped=%d kept=%d decisions=%s", len(dropped), len(kept),
+                    ",".join(str(item.get("decision", "")) for item in dropped))
         soul_gate.record_decisions(base, stamp, dropped)
     return kept, dropped
 

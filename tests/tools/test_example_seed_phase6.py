@@ -1,6 +1,8 @@
-"""Phase 6 example seed: 300 external, 20 real mistakes, 10 own cards.
+"""Example seed: 300 external cards only; own/mistakes start empty on a fresh install.
 
-Run directly (no pytest in the packaged runtime):
+The seed ships the external reference library; a new Zero grows its own example and
+mistake cards from real conversations. Run directly (no pytest in the packaged
+runtime):
     python tests/tools/test_example_seed_phase6.py
 """
 
@@ -27,13 +29,14 @@ def _cards():
     return out
 
 
-def test_seed_has_the_first_batch():
+def test_seed_has_only_the_external_library():
     cards = _cards()
     buckets = {bucket: [c for c in cards if c["bucket"] == bucket]
                for bucket in ("external", "mistakes", "own")}
     assert len(buckets["external"]) == 300
-    assert len(buckets["mistakes"]) == 20
-    assert len(buckets["own"]) == 10
+    # A blank first-meet Zero ships no grown history: own/mistakes stay empty.
+    assert buckets["mistakes"] == []
+    assert buckets["own"] == []
     assert len({c["id"] for c in cards}) == len(cards)
     assert len({c["domain"] for c in buckets["external"]}) == 20
 
@@ -56,18 +59,32 @@ def test_ten_sample_queries_find_their_scene():
         shutil.rmtree(home, ignore_errors=True)
 
 
-def test_real_mistakes_outrank_external_cards():
+def test_mistake_cards_outrank_external_cards():
     from agent.example_library import ExampleLibrary
 
     home = Path(tempfile.mkdtemp(prefix="hermes-seed-"))
     try:
-        for bucket in ("external", "mistakes", "own"):
-            shutil.copytree(SEED / bucket, home / "examples" / bucket)
+        shutil.copytree(SEED / "external", home / "examples" / "external")
         lib = ExampleLibrary(home)
         assert lib.ensure(force=True)
+        # The person's own mistake cards (grown in this home, not shipped by the seed)
+        # still rank above the external library for the same scene.
+        cards = (
+            ("wechat-411", "视频号上传失败 411",
+             "视频号上传报 411，先用 Content-Length 补齐请求头再重试。",
+             "上传前检查 Content-Length；缺失时服务端直接拒绝。"),
+            ("multi-account", "多账号登录 串号",
+             "每个账号单独分区登录，串号时先清该分区再登。",
+             "登录窗口要按分区隔离，否则 cookie 会互相覆盖。"),
+        )
+        for uid, scene, example, why in cards:
+            result = lib.add({"id": uid, "domain": "wechat", "scene": scene, "problem": scene,
+                              "example": example, "why": why}, bucket="mistakes")
+            assert result.get("ok"), result
+            assert result.get("id") == uid, result
         for query, expected in (
-            ("视频号上传失败 411", "real-17"),
-            ("多账号登录 串号", "real-18"),
+            ("视频号上传失败 411", "wechat-411"),
+            ("多账号登录 串号", "multi-account"),
         ):
             top = lib.recall(query, limit=3)["cards"][0]
             assert top["bucket"] == "mistakes" and top["id"] == expected, (query, top["id"])

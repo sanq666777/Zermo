@@ -1561,6 +1561,8 @@ def _append_daily_note(messages_snapshot: list[dict], review_messages: list[dict
             folder.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8", newline="\n") as handle:
                 handle.write(text)
+        logger.info("[daily] wrote %d lines -> %s", len(lines),
+                    str(path.relative_to(home)).replace("\\", "/"))
         return str(path)
     except Exception as exc:
         logger.debug("daily note skipped: %s", exc)
@@ -1584,6 +1586,7 @@ def _run_sleep_if_due() -> str:
         home = get_hermes_home()
         engine = MemoryMetabolism(home)
         if engine.over_high_water() or engine.due():
+            logger.info("[metabolism] pass started home=%s", home)
             # The pass itself locks MEMORY.md/USER.md (the files the memory tool writes);
             # metabolism.json stays for the throttle check and the state write.
             engine.run()

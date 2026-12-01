@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -31,6 +32,8 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from hermes_constants import get_default_hermes_root, get_hermes_home, profile_name_for_home
+
+logger = logging.getLogger(__name__)
 
 SHARED_DIRNAME = "shared"
 USER_FILE = "USER.md"
@@ -811,6 +814,10 @@ def cross_profile_denied(filepath: str | Path, *, root: str | Path | None = None
             actor = profile_name_for_home(home) or "default"
         except Exception:
             actor = "default"
+    def _deny(message: str) -> str:
+        logger.info("[cross-profile] denied actor=%s path=%s", actor, filepath)
+        return message
+
     if actor == "default":
         # Zero writes its own home freely, but another profile's files are off limits too —
         # except while that profile is still being created (the build window).
@@ -823,15 +830,15 @@ def cross_profile_denied(filepath: str | Path, *, root: str | Path | None = None
                     continue
                 if _profile_within_creation_window(profile):
                     return None
-                return (f"越权：默认机器人也不能改别的机器人的档案（{profile.name}）。"
-                        "要改先告诉主人；刚创建不满 10 分钟、正在建的档案可以直接写。")
+                return _deny(f"越权：默认机器人也不能改别的机器人的档案（{profile.name}）。"
+                             "要改先告诉主人；刚创建不满 10 分钟、正在建的档案可以直接写。")
         return None
     if _under(filepath, base / SHARED_DIRNAME):
-        return ("越权：不能直接写共享记忆。补画像用 memory 的 target='user'，"
-                "写对接笔记用 target='note'，提议改规矩用 target='proposal'。")
+        return _deny("越权：不能直接写共享记忆。补画像用 memory 的 target='user'，"
+                     "写对接笔记用 target='note'，提议改规矩用 target='proposal'。")
     if _under(filepath, base) and not _under(filepath, home):
-        return (f"越权：机器人 `{actor}` 只能写自己的目录 `{home}`，"
-                "不能改主人的记忆、共享规则或其他机器人的记忆。需要改就先告诉主人。")
+        return _deny(f"越权：机器人 `{actor}` 只能写自己的目录 `{home}`，"
+                     "不能改主人的记忆、共享规则或其他机器人的记忆。需要改就先告诉主人。")
     return None
 
 
