@@ -1,6 +1,8 @@
 import { Codicon } from '@hermes/plugin-sdk'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { pluginRest } from '@/api/plugins'
+
 // The publish center is part of the app now, so it is drawn with the same
 // shell tokens, type scale and controls as everything else — the Hermes
 // distribution service is only the data and automation layer behind it.
@@ -147,6 +149,20 @@ function postJson<T>(path: string, payload: unknown): Promise<T> {
   })
 }
 
+/** Ask the gateway to start the distribution service through the plugin's own API.
+ *  The page cannot do this by fetching port 3781: that port is down exactly when
+ *  the user needs the reconnect button. */
+async function ensureZeroService(): Promise<void> {
+  try {
+    await pluginRest<{ ok: boolean }>('zero-distribute', '/ensure', {
+      method: 'POST',
+      timeoutMs: 15000
+    })
+  } catch {
+    // Health polling below is the truth; the explicit start is best-effort.
+  }
+}
+
 /** Watches the distribution service that Hermes starts for itself on launch. */
 function useZeroServer() {
   const [state, setState] = useState<ServerState>('checking')
@@ -157,6 +173,9 @@ function useZeroServer() {
     let timer = 0
 
     const check = async () => {
+      if (attempt > 0) {
+        await ensureZeroService()
+      }
       const controller = new AbortController()
       const deadline = window.setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
 

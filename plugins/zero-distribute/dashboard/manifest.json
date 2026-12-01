@@ -1,0 +1,10 @@
+{
+  "name": "zero-distribute",
+  "label": "Zero 分发服务",
+  "description": "Zero 发布中心的本地服务启动入口。",
+  "icon": "Sync",
+  "version": "0.2.2",
+  "tab": { "path": "/__zero-distribute-none", "hidden": true },
+  "entry": "dist/index.js",
+  "api": "plugin_api.py"
+}

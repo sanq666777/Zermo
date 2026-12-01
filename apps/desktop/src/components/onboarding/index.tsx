@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
+import { ensureMagpieEndpoint, MAGPIE_LOCAL_ENDPOINT } from '@/lib/magpie-local'
 import { getGlobalModelOptions } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { Check, ChevronLeft, KeyRound, Loader2 } from '@/lib/icons'
@@ -131,10 +132,23 @@ function useApiKeyCatalog(scope: OnboardingContext['scope']): ApiKeyOption[] {
     // Promise.resolve().then so a synchronous throw (e.g. no desktop bridge in
     // tests) is funneled into the same .catch instead of escaping.
     void Promise.resolve()
-      .then(() => getGlobalModelOptions({ includeUnconfigured: true, explicitOnly: false }, scope))
-      .then(res => {
+      .then(async () => {
+        // A local magpie proxy is a visible, one-click preselection — never a
+        // silent config write. If it is absent, the existing key/OAuth guide stays.
+        const magpie = await ensureMagpieEndpoint()
+
+        return { magpie, options: await getGlobalModelOptions({ includeUnconfigured: true, explicitOnly: false }, scope) }
+      })
+      .then(({ magpie, options }) => {
         if (!cancelled) {
-          setRows(res.providers ?? [])
+          setRows(magpie
+            ? [{
+                auth_type: 'api_key',
+                key_env: 'OPENAI_BASE_URL',
+                name: 'Magpie（本机）',
+                slug: 'custom:magpie'
+              }, ...(options.providers ?? [])]
+            : options.providers ?? [])
         }
       })
       .catch(() => {
@@ -150,6 +164,7 @@ function useApiKeyCatalog(scope: OnboardingContext['scope']): ApiKeyOption[] {
     const curatedByEnv = new Map(API_KEY_OPTIONS.map(o => [o.envKey, o]))
     const derived: ApiKeyOption[] = []
     const seenEnv = new Set<string>(API_KEY_OPTIONS.map(o => o.envKey))
+    const magpieEnv = rows.find(row => row.name.includes('Magpie'))?.key_env
 
     for (const row of rows) {
       // Only api_key providers can be activated with a pasted key. Skip OAuth /
@@ -178,7 +193,19 @@ function useApiKeyCatalog(scope: OnboardingContext['scope']): ApiKeyOption[] {
     // long tail is scannable.
     derived.sort((a, b) => a.name.localeCompare(b.name))
 
-    return [...API_KEY_OPTIONS.filter(o => curatedByEnv.has(o.envKey)), ...derived]
+    const curated = API_KEY_OPTIONS.filter(o => curatedByEnv.has(o.envKey))
+
+    if (magpieEnv) {
+      return [{
+        id: 'custom:magpie',
+        name: 'Magpie（本机）',
+        envKey: magpieEnv,
+        description: `Detect ${MAGPIE_LOCAL_ENDPOINT}; confirm to use it.`,
+        docsUrl: ''
+      }, ...curated, ...derived]
+    }
+
+    return [...curated, ...derived]
   }, [rows])
 }
 

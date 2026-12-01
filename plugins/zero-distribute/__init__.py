@@ -119,6 +119,47 @@ def _bundled_browser_env() -> dict[str, str]:
 
 
 _last_error = ""
+_autostart_started = False
+_autostart_lock = threading.Lock()
+_DEFAULT_MARKERS = ("config.yaml", "SOUL.md", "memories")
+
+
+def _is_default_profile() -> bool:
+    """Only the launch/default profile owns the publish service.
+
+    A named profile has its own ``profiles/<name>`` identity; starting a second
+    Node service there would take over the shared port and write into the wrong
+    distribution home.
+    """
+    from hermes_constants import get_default_hermes_root
+
+    home = Path(get_hermes_home()).resolve(strict=False)
+    root = Path(get_default_hermes_root()).resolve(strict=False)
+    if home == root:
+        return True
+    # A portable default home can carry the default identity outside USERPROFILE.
+    return any((home / marker).exists() for marker in _DEFAULT_MARKERS) and "profiles" not in home.parts[-2:]
+
+
+def _autostart_service() -> None:
+    """Warm the service off the startup path: failure is logged, never raised."""
+    global _autostart_started
+    with _autostart_lock:
+        if _autostart_started:
+            return
+        _autostart_started = True
+    if not _is_default_profile():
+        logger.info("[dist-home] autostart skipped (named profile)")
+        return
+    try:
+        if _health() is None:
+            info = _ensure_service(timeout=10.0)
+            if info is None:
+                logger.error("[dist-home] autostart failed url=%s error=%s", BASE, _last_error or "unknown")
+                return
+        logger.info("[dist-home] autostart ok url=%s data=%s", BASE, _expected_dist())
+    except Exception as exc:
+        logger.error("[dist-home] autostart failed url=%s error=%s", BASE, exc)
 
 
 def _expected_dist() -> Path:
@@ -489,3 +530,4 @@ def register(ctx) -> None:
             emoji=emoji,
         )
     logger.info("zero-distribute plugin ready (service=%s)", BASE)
+    threading.Thread(target=_autostart_service, name="zero-distribute-autostart", daemon=True).start()
