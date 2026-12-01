@@ -224,21 +224,23 @@ def _clean_memory_entry(text: str) -> str:
 
 
 def shared_actor_label(home: str | Path | None = None) -> str:
-    """Name this bot writes alongside its observations; the default bot is Zero."""
+    """Name this bot writes alongside its observations: default is 爱马仕, zero is Zero."""
     try:
         name = (profile_name_for_home(Path(home)) if home is not None
                 else profile_name_for_home(get_hermes_home()))
     except Exception:
         name = None
-    return "Zero" if not name or name == "default" else name
+    if not name or name == "default":
+        return "爱马仕"
+    return "Zero" if name == "zero" else name
 
 
 def same_shared_actor(left: str, right: str) -> bool:
-    """``default`` and ``Zero`` name the same bot (older lines used either)."""
+    """``default`` and ``爱马仕`` name the same bot (older lines used either)."""
     left, right = (left or "").strip(), (right or "").strip()
     if not left or not right:
         return False
-    norm = lambda value: "Zero" if value in {"Zero", "default"} else value
+    norm = lambda value: "爱马仕" if value in {"爱马仕", "default"} else value
     return norm(left) == norm(right)
 
 
@@ -400,9 +402,9 @@ class SharedMemory:
 
     def profile_replace(self, content: str, *, confirm: bool = False,
                         approve: Optional[Callable[[str], Optional[str]]] = None) -> dict[str, Any]:
-        """整体重写画像：只有默认机器人 Zero，且要主人批准。"""
-        if self.actor != "default":
-            return {"ok": False, "error": "越权：画像整体重写只允许默认机器人 Zero；你可以用 profile_add 补充观察。"}
+        """整体重写画像：只有主机器人 Zero，且要主人批准。"""
+        if self.actor != "zero":
+            return {"ok": False, "error": "越权：画像整体重写只允许主机器人 Zero；你可以用 profile_add 补充观察。"}
         text = (content or "").strip()
         if len(text) < 20:
             return {"ok": False, "error": "新画像太短，至少要能看出主人是谁。"}
@@ -482,8 +484,8 @@ class SharedMemory:
               confirm: bool = False,
               approve: Optional[Callable[[str], Optional[str]]] = None) -> dict[str, Any]:
         """应用共享规矩改动：只有 Zero，且要主人批准。"""
-        if self.actor != "default":
-            return {"ok": False, "error": "越权：共享规矩只能由默认机器人 Zero 在主人批准后修改；你可以用 propose 提议。"}
+        if self.actor != "zero":
+            return {"ok": False, "error": "越权：共享规矩只能由主机器人 Zero 在主人批准后修改；你可以用 propose 提议。"}
         target = (target or "").strip().lower()
         proposal_id = _safe_id(proposal)
         prop_path: Optional[Path] = None
@@ -562,7 +564,7 @@ class SharedMemory:
         purpose = _yaml_field(meta_text, "description")
         if not purpose:
             if is_default:
-                purpose = "主机器人：和主人直接对话，统筹其他机器人。"
+                purpose = "正常对话和干活。"
             else:
                 purpose = "还没有写职责。"
         skills_dir = directory / "skills"
@@ -755,18 +757,22 @@ def shared_protected_reason(filepath: str | Path, *, root: str | Path | None = N
         actor = profile_name_for_home(actor_home)
     except Exception:
         return None
-    if actor == "default":
-        # Zero 直接改另一个机器人的记忆，必须先经过主人。
+    if actor in ("default", "zero"):
+        # 主机器人直接改另一个机器人的记忆，必须先经过主人。
         profiles = base / "profiles"
         current = _norm(filepath)
         if _under(filepath, profiles):
             for profile in (profiles.iterdir() if profiles.is_dir() else []):
-                if profile.is_dir() and not profile.name.startswith(".") and _under(filepath, profile / "memories"):
-                    if not _under(filepath, actor_home):
-                        return f"另一个机器人的记忆（{profile.name}）"
-        for name in ("USER.md", "MEMORY.md"):
-            if current == _norm(base / "memories" / name):
-                return f"主人的记忆（{name}）"
+                if (profile.is_dir() and not profile.name.startswith(".")
+                        and _norm(profile) != _norm(actor_home)
+                        and _under(filepath, profile / "memories")):
+                    return f"另一个机器人的记忆（{profile.name}）"
+        # The home root's memories belong to the default bot (爱马仕); only a
+        # named profile (zero) writing there is crossing a boundary.
+        if actor != "default":
+            for name in ("USER.md", "MEMORY.md"):
+                if current == _norm(base / "memories" / name):
+                    return f"主人的记忆（{name}）"
     return None
 
 
@@ -818,9 +824,9 @@ def cross_profile_denied(filepath: str | Path, *, root: str | Path | None = None
         logger.info("[cross-profile] denied actor=%s path=%s", actor, filepath)
         return message
 
-    if actor == "default":
-        # Zero writes its own home freely, but another profile's files are off limits too —
-        # except while that profile is still being created (the build window).
+    if actor in ("default", "zero"):
+        # Both main bots write their own home freely, build new profiles, and cannot
+        # edit another profile outside its 10-minute creation window.
         profiles = base / "profiles"
         if _under(filepath, profiles):
             for profile in (profiles.iterdir() if profiles.is_dir() else []):
@@ -828,9 +834,12 @@ def cross_profile_denied(filepath: str | Path, *, root: str | Path | None = None
                     continue
                 if not _under(filepath, profile):
                     continue
+                if _norm(profile) == _norm(home):
+                    # The actor's own profile is always writable, however old it is.
+                    continue
                 if _profile_within_creation_window(profile):
                     return None
-                return _deny(f"越权：默认机器人也不能改别的机器人的档案（{profile.name}）。"
+                return _deny(f"越权：主机器人也不能改别的机器人的档案（{profile.name}）。"
                              "要改先告诉主人；刚创建不满 10 分钟、正在建的档案可以直接写。")
         return None
     if _under(filepath, base / SHARED_DIRNAME):

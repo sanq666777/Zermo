@@ -8,7 +8,11 @@ import { pluginRest } from '@/api/plugins'
 // distribution service is only the data and automation layer behind it.
 const BASE = 'http://127.0.0.1:3781'
 const PROBE_TIMEOUT_MS = 1200
-const RETRY_MS = 1500
+const RETRY_MS = 2000
+// Cold start budget: keep asking the gateway to start the service and probing for
+// this long before telling the person it is down. A restart can take a few seconds
+// (node + browser), and the old page gave up on the first probe.
+const STARTUP_WINDOW_MS = 30000
 const JOB_POLL_MS = 2000
 
 const PLATFORM_LABEL: Record<string, string> = {
@@ -156,7 +160,7 @@ async function ensureZeroService(): Promise<void> {
   try {
     await pluginRest<{ ok: boolean }>('zero-distribute', '/ensure', {
       method: 'POST',
-      timeoutMs: 15000
+      timeoutMs: 5000
     })
   } catch {
     // Health polling below is the truth; the explicit start is best-effort.
@@ -171,11 +175,12 @@ function useZeroServer() {
   useEffect(() => {
     let alive = true
     let timer = 0
+    const startedAt = Date.now()
 
     const check = async () => {
-      if (attempt > 0) {
-        await ensureZeroService()
-      }
+      // Cold start: ask the gateway to start the service on the first probe too,
+      // not only after the person presses 重新连接. /ensure is idempotent.
+      await ensureZeroService()
       const controller = new AbortController()
       const deadline = window.setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
 
@@ -196,8 +201,14 @@ function useZeroServer() {
         return
       }
 
+      if (Date.now() - startedAt < STARTUP_WINDOW_MS) {
+        setState('checking')
+        timer = window.setTimeout(check, RETRY_MS)
+
+        return
+      }
+
       setState('down')
-      timer = window.setTimeout(check, RETRY_MS)
     }
 
     void check()
@@ -588,7 +599,7 @@ export function ZeroPublishPage() {
               <Codicon name={state === 'checking' ? 'loading' : 'send'} size="1.15rem" />
             </span>
             <div className="text-sm font-medium text-foreground">
-              {state === 'checking' ? '正在连接发布服务…' : '发布服务没有响应'}
+              {state === 'checking' ? '正在启动发布服务…' : '发布服务没有响应'}
             </div>
             <div className="text-xs leading-relaxed text-muted-foreground">
               {state === 'checking'

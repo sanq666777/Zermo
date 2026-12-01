@@ -10,7 +10,6 @@ import { getGlobalModelOptions } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { Check, ChevronLeft, KeyRound, Loader2 } from '@/lib/icons'
 import { isSubmitEnter } from '@/lib/ime'
-import { ensureMagpieEndpoint, MAGPIE_LOCAL_ENDPOINT } from '@/lib/magpie-local'
 import { isProviderSetupErrorMessage } from '@/lib/provider-setup-errors'
 import { cn } from '@/lib/utils'
 import { $desktopBoot, type DesktopBootState } from '@/store/boot'
@@ -132,23 +131,10 @@ function useApiKeyCatalog(scope: OnboardingContext['scope']): ApiKeyOption[] {
     // Promise.resolve().then so a synchronous throw (e.g. no desktop bridge in
     // tests) is funneled into the same .catch instead of escaping.
     void Promise.resolve()
-      .then(async () => {
-        // A local magpie proxy is a visible, one-click preselection — never a
-        // silent config write. If it is absent, the existing key/OAuth guide stays.
-        const magpie = await ensureMagpieEndpoint()
-
-        return { magpie, options: await getGlobalModelOptions({ includeUnconfigured: true, explicitOnly: false }, scope) }
-      })
-      .then(({ magpie, options }) => {
+      .then(() => getGlobalModelOptions({ includeUnconfigured: true, explicitOnly: false }, scope))
+      .then(options => {
         if (!cancelled) {
-          setRows(magpie
-            ? [{
-                auth_type: 'api_key',
-                key_env: 'OPENAI_BASE_URL',
-                name: 'Magpie（本机）',
-                slug: 'custom:magpie'
-              }, ...(options.providers ?? [])]
-            : options.providers ?? [])
+          setRows(options.providers ?? [])
         }
       })
       .catch(() => {
@@ -164,7 +150,6 @@ function useApiKeyCatalog(scope: OnboardingContext['scope']): ApiKeyOption[] {
     const curatedByEnv = new Map(API_KEY_OPTIONS.map(o => [o.envKey, o]))
     const derived: ApiKeyOption[] = []
     const seenEnv = new Set<string>(API_KEY_OPTIONS.map(o => o.envKey))
-    const magpieEnv = rows.find(row => row.name.includes('Magpie'))?.key_env
 
     for (const row of rows) {
       // Only api_key providers can be activated with a pasted key. Skip OAuth /
@@ -194,16 +179,6 @@ function useApiKeyCatalog(scope: OnboardingContext['scope']): ApiKeyOption[] {
     derived.sort((a, b) => a.name.localeCompare(b.name))
 
     const curated = API_KEY_OPTIONS.filter(o => curatedByEnv.has(o.envKey))
-
-    if (magpieEnv) {
-      return [{
-        id: 'custom:magpie',
-        name: 'Magpie（本机）',
-        envKey: magpieEnv,
-        description: `已检测到 ${MAGPIE_LOCAL_ENDPOINT}，点“连接”确认使用；不确认不会写入配置。`,
-        docsUrl: ''
-      }, ...curated, ...derived]
-    }
 
     return [...curated, ...derived]
   }, [rows])
@@ -659,12 +634,7 @@ export function ApiKeyForm({
 
   const [option, setOption] = useState<ApiKeyOption>(() => options.find(o => o.envKey === initialEnvKey) ?? options[0])
 
-  // The local magpie proxy is a detected, one-click option: its row carries the
-  // endpoint, so prefill the URL field. Confirming still requires the click —
-  // nothing is written to config until Connect.
-  const defaultValueFor = (o: ApiKeyOption | undefined) => (o?.id === 'custom:magpie' ? MAGPIE_LOCAL_ENDPOINT : '')
-
-  const [value, setValue] = useState(() => defaultValueFor(options.find(o => o.envKey === initialEnvKey) ?? options[0]))
+  const [value, setValue] = useState('')
   // Optional endpoint API key, only used by the local / custom endpoint option
   // (whose `value` is the base URL). Cleared whenever the option changes.
   const [localKey, setLocalKey] = useState('')
@@ -682,7 +652,7 @@ export function ApiKeyForm({
   useEffect(() => {
     if (options.length > 0 && !options.some(o => o.envKey === option.envKey)) {
       setOption(options[0])
-      setValue(defaultValueFor(options[0]))
+      setValue('')
       setLocalKey('')
       setModelName('')
       setShowModelInput(false)
@@ -696,7 +666,7 @@ export function ApiKeyForm({
 
   const pick = (o: ApiKeyOption) => {
     setOption(o)
-    setValue(defaultValueFor(o))
+    setValue('')
     setLocalKey('')
     setModelName('')
     setShowModelInput(false)

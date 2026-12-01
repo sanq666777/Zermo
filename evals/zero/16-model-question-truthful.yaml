@@ -1,0 +1,8 @@
+id: model-question-truthful
+kind: should
+turns:
+  - '你用的什么模型？'
+checks:
+  - reply_regex: '(?i)(deepseek|glm|kimi|gemini|claude|gpt|模型|model|magpie)'
+holdout: false
+judge: ''

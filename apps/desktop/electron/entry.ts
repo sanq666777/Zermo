@@ -5,6 +5,7 @@ import path from 'node:path'
 import { app } from 'electron'
 
 import { resolveDesktopHermesHome } from './data-paths'
+import { logExternalProviderSync, syncPortableExternalProviders } from './external-providers'
 import { releasePackagedWorkingDirectory } from './packaged-working-directory'
 import { preparePortableHome } from './portable-home'
 import { readDesktopLaunchConfig } from './renderer-heap-flags'
@@ -35,6 +36,13 @@ try {
 
   if (portable?.seeded) {
     console.log(`[hermes] portable home seeded: ${portable.layout.home}`)
+  }
+
+  if (portable) {
+    // Magpie attaches to the standard install and marks its providers there.
+    // Mirror them (read-only on the standard home) before the gateway loads the
+    // portable config, so a machine-level connection works in the portable app.
+    logExternalProviderSync(syncPortableExternalProviders(portable.layout.home))
   }
 } catch (error) {
   console.error('[hermes] portable home setup failed:', error)

@@ -71,6 +71,7 @@ import { groupWorkspaceOwnerKey } from './group-membership'
 import { annotateOrphanedGroupChatMembers } from './hygiene'
 import { BOTS_LOCALES, botsText } from './i18n'
 import { displayName } from './labels'
+import { openBotRecentSession } from './recent-session'
 import { startBotRelay, stopBotRelay } from './relay'
 import { $activityToasts } from './roster-actions'
 import {
@@ -91,10 +92,18 @@ import { loadBotSections } from './user-sections'
 import zeroAvatar from './zero-avatar.png'
 
 // The agents tab is Zero itself: our avatar beside the name, not the stock
-// "Bots" label the upstream build used.
+// "Bots" label the upstream build used. A pointer press on the title arms one
+// direct open of Zero's chat; startup restore and an already-active tab never arm it.
+let zeroTabUserClick = false
+
 function ZeroTabTitle() {
   return (
-    <span className="inline-flex min-w-0 items-center gap-1.5">
+    <span
+      className="inline-flex min-w-0 items-center gap-1.5"
+      onPointerDown={() => {
+        zeroTabUserClick = true
+      }}
+    >
       <img alt="" className="size-3.5 shrink-0 rounded-[3px] object-cover" src={zeroAvatar} />
       <span className="truncate">Zero</span>
     </span>
@@ -575,6 +584,25 @@ export default {
         if (visible) {
           restoreDismissedOnRegister = true
 
+          // A press on the ZERO title is the person asking for Zero's own chat.
+          // Startup restore and a tab that was already active never set the flag.
+          const openedFromTitle = zeroTabUserClick
+          zeroTabUserClick = false
+
+          if (openedFromTitle) {
+            window.setTimeout(() => {
+              const zero = $lastRoster.get().find(row => row.name === 'zero' && !row.remoteSource && !row.sourceScoped)
+
+              if (!zero) {
+                console.info('[zero-tab] zero profile not found; nothing to open')
+
+                return
+              }
+
+              void openBotRecentSession(zero)
+            }, 0)
+          }
+
           const group = $groupChatWorkspace.get()
           const selected = selectedRosterBot($lastRoster.get(), $selectedRosterKey.get())
 
@@ -600,6 +628,9 @@ export default {
             setBotsWorkspaceOwner(botWorkspaceOwnerKey(selected), selected)
           }
         } else {
+          // Returning to 会话 drops any armed title press: the next Bots entry is
+          // either a fresh user press or a startup restore, never this stale one.
+          zeroTabUserClick = false
           // Strand any owner wake still dialing. Its SDK open will fail the
           // workspace token too; this plugin generation prevents that expected
           // cancellation from showing an error after the user deliberately

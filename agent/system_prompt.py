@@ -642,6 +642,52 @@ def _identity_parts(agent: Any, ctx_len: Optional[int]) -> tuple[list[str], bool
     return ([_soul_content], True) if _soul_content else ([DEFAULT_AGENT_IDENTITY], False)
 
 
+def _identity_anchor_part(agent: Any) -> list[str]:
+    """Code-owned identity: which bot this is, and that the model is not its name.
+
+    SOUL.md is the person's text and the model's own weights supply a vendor
+    identity (kimi, deepseek, …). This block sits right after SOUL so every
+    profile answers "who are you" as its bot, and "which model" truthfully.
+    """
+    try:
+        home = Path(_agent_home(agent) or get_hermes_home())
+        name = _profile_name_for_home(home)
+        display = name
+        try:
+            meta = (home / "profile.yaml").read_text(encoding="utf-8-sig")
+            match = re.search(r"^display_name:\s*(.+?)\s*$", meta, re.MULTILINE)
+            if match:
+                display = match.group(1).strip().strip("\"'") or display
+        except (OSError, UnicodeDecodeError):
+            pass
+        model = str(getattr(agent, "model", "") or "").strip()
+        lines = ["## 你是谁（代码固定）"]
+        if name == "default":
+            lines.append(
+                "你运行在 Hermes 里，是这台机器上的默认机器人，名字叫「爱马仕」。"
+                "别人问你是谁时，先回答你是爱马仕。"
+            )
+        elif name == "zero":
+            lines.append(
+                "你运行在 Hermes 里，是这台机器上的主机器人，名字叫「Zero」。"
+                "如果主人给你改过名字，就用主人起的名字。别人问你是谁时，先回答你的名字。"
+            )
+        else:
+            lines.append(
+                f"你运行在 Hermes 里，是这个安装里的机器人「{display}」（档案 `{name}`）。"
+                "别人问你是谁时，先回答这个名字。"
+            )
+        if model:
+            lines.append(
+                f"你底层调用的模型是 `{model}`。模型只是你借用的能力，不是你的名字，也不是你的身份："
+                "不要用 kimi、deepseek、claude、gpt、glm 这类模型名称呼自己，也不要自称就是你调用的那个模型。"
+                f"但主人问你用什么模型时，要如实回答 `{model}`。"
+            )
+        return ["\n".join(lines)]
+    except Exception:
+        return []
+
+
 def _guidance_parts(agent: Any) -> list[str]:
     """Universal + tool-aware + model-gated guidance blocks, each gated by its config.yaml key."""
     parts: list[str] = []
@@ -840,6 +886,8 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
     _ctx_len = _cc_len if isinstance(_cc_len, int) and _cc_len > 0 else None
     # ── Stable tier ────────────────────────────────────────────────
     stable_parts, _soul_loaded = _identity_parts(agent, _ctx_len)
+    # Which bot this is, and that its model is not its name — code-owned, right after SOUL.
+    stable_parts.extend(_identity_anchor_part(agent))
     # The constitution and the premise check are code-owned and unconditional, placed right
     # after the identity so every profile and surface carries them (SOUL.md cannot remove them).
     stable_parts.append(CONSTITUTION)

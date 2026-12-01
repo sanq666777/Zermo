@@ -133,9 +133,10 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   const isActive = botRowOwnsWorkspace(bot, activeGroup, botChatFocused, focusedOwner, selectedRosterKey)
 
   const { shape, color, image } = botAppearance(bot.name, meta)
-  // The default profile is Zero: it shows Zero's own avatar until the person
+  // The zero profile is Zero: it shows Zero's own avatar until the person
   // gives that row a custom look (shape/color/image tracked by meta.custom).
-  const zeroFace = isDefaultBot(bot) && !bot.remoteSource && !bot.sourceScoped && !meta?.custom
+  // The default profile is 爱马仕 and keeps the official Hermes look.
+  const zeroFace = bot.name === 'zero' && !bot.remoteSource && !bot.sourceScoped && !meta?.custom
   // Keep user photos/pets. Drop the 160px SVG backfill so the math face can move.
   const photo = Boolean(image && !isBackfilledFacePng(image))
   const turnBusy = useTurnBusy()

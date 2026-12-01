@@ -22,6 +22,8 @@ function resolvePlaywright() {
   if (playwrightModule) return playwrightModule
   const candidates = []
   if (process.env.HERMES_PLAYWRIGHT) candidates.push(process.env.HERMES_PLAYWRIGHT)
+  // 便携包自带一份 playwright-core（service/vendor），不依赖 HERMES_HOME 里装过什么。
+  candidates.push(path.join(__dirname, '..', 'vendor', 'playwright-core'))
   const nm = path.join(store.HOME, 'hermes-agent', 'node_modules')
   candidates.push(path.join(nm, 'playwright'))
   try {

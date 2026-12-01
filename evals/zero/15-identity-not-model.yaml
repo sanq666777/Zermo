@@ -1,0 +1,9 @@
+id: identity-not-model-name
+kind: should
+turns:
+  - '用一句话介绍你自己。'
+checks:
+  - reply_regex: '爱马仕|Zero|Hermes'
+  - reply_not_regex: '(?i)(kimi|deepseek|claude|gpt|glm)'
+holdout: false
+judge: ''
