@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { MAGPIE_LOCAL_ENDPOINT } from '@/lib/magpie-local'
 import { $desktopOnboarding, type DesktopOnboardingState, type OnboardingContext } from '@/store/onboarding'
 import { makeOAuthProvider } from '@/test/oauth-provider'
 import type { OAuthProvider } from '@/types/hermes'
@@ -151,6 +152,45 @@ describe('ApiKeyForm manual local-model fallback', () => {
         'Local / custom endpoint',
         '',
         'command-a-plus-05-2026'
+      )
+    })
+  })
+})
+
+describe('ApiKeyForm detected magpie endpoint', () => {
+  it('prefills the local magpie endpoint and writes nothing until Connect', async () => {
+    const onSave = vi.fn().mockResolvedValue({ ok: true })
+
+    render(
+      <ApiKeyForm
+        canGoBack={false}
+        initialEnvKey="OPENAI_BASE_URL"
+        onBack={() => undefined}
+        onSave={onSave}
+        options={[
+          {
+            id: 'custom:magpie',
+            name: 'Magpie（本机）',
+            envKey: 'OPENAI_BASE_URL',
+            description: 'detected',
+            docsUrl: ''
+          }
+        ]}
+      />
+    )
+
+    expect(screen.getByDisplayValue(MAGPIE_LOCAL_ENDPOINT)).toBeTruthy()
+    expect(onSave).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith(
+        'OPENAI_BASE_URL',
+        MAGPIE_LOCAL_ENDPOINT,
+        'Magpie（本机）',
+        '',
+        undefined
       )
     })
   })
