@@ -160,8 +160,14 @@ def _job_names(home: Path) -> set[str]:
 _SCRIPT_TEMPLATE = '''"""One-shot reminder written by agent.reminders (event __EVENT_ID__)."""
 import os
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
+
+# The runner decodes cron-script stdout as UTF-8 on Windows; keep the script's
+# output on the same encoding so Chinese reminders don't come back as GBK bytes.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 
 EVENT_ID = __EVENT_ID__
 BODY = __BODY__

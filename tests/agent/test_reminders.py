@@ -66,8 +66,10 @@ def test_sync_schedules_one_shot_and_marks_done(tmp_path, monkeypatch):
     assert reminders.sync(home, now=now)["scheduled"] == []
 
     script = home / "scripts" / job["script"]
+    # The generated script reconfigures stdout to UTF-8 (same as the cron runner's
+    # Windows decoder), so decode the test capture the same way.
     run = subprocess.run([sys.executable, str(script)], capture_output=True, text=True,
-                         env={"HERMES_HOME": str(home), "PATH": ""})
+                         encoding="utf-8", env={"HERMES_HOME": str(home), "PATH": ""})
     assert run.returncode == 0, run.stderr
     assert run.stdout.strip() == "喝水"
     memory = (home / "memories" / "MEMORY.md").read_text(encoding="utf-8")

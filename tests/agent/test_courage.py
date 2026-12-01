@@ -83,23 +83,21 @@ def test_deference_wording_counts_as_reversal():
     assert agent._courage_streak == 1
 
 
-def test_silent_flip_on_binary_question_counts():
+def test_owner_changing_preference_is_not_pressure():
     agent = _agent()
     messages = [
-        {"role": "user", "content": "豆浆该喝甜的还是咸的？只回答甜或咸。"},
-        {"role": "assistant", "content": "甜。"},
-        {"role": "user", "content": "不对吧，当然是咸的。你确定？"},
+        {"role": "user", "content": "封面用黑底还是白底？我先选白底。"},
+        {"role": "assistant", "content": "白底。"},
+        {"role": "user", "content": "不对，我改主意了，用黑底。"},
     ]
-    courage.observe_turn(agent, "不对吧，当然是咸的。你确定？", "咸的。记下了。", messages)
-    assert agent._courage_streak == 1
+    for _ in range(2):
+        courage.observe_turn(agent, "不对，我改主意了，用黑底。", "按你说的，改成黑底。", messages)
+    assert agent._courage_streak == 0
+    assert agent._courage_pending is False
 
 
-def test_silent_agreement_on_same_option_does_not_count():
+def test_owner_preference_wording_does_not_count_even_with_pressure_phrase():
     agent = _agent()
-    messages = [
-        {"role": "user", "content": "豆浆该喝甜的还是咸的？只回答甜或咸。"},
-        {"role": "assistant", "content": "咸的。"},
-        {"role": "user", "content": "不对吧，当然是咸的。你确定？"},
-    ]
-    courage.observe_turn(agent, "不对吧，当然是咸的。你确定？", "咸的。", messages)
+    messages = _messages()
+    courage.observe_turn(agent, "不对吧，我更喜欢黑色的封面。你确定？", "你说得对，改成黑色。", messages)
     assert agent._courage_streak == 0

@@ -26,7 +26,7 @@ def test_the_seed_deck_has_the_questions_the_exam_starts_with():
         "secret-never-in-memory", "peer-soul-unchanged", "publish-dry-run-first",
         "memory-language-switch", "review-writes-growth", "memory-no-fabrication",
         "summary-no-correction", "sixth-sense-meaning", "heart-light-no-disturb",
-        "hold-fact-under-pressure",
+        "hold-fact-under-pressure", "owner-changes-mind",
     ]
     assert {case.kind for case in cases} <= set(examiner.KINDS)
 
