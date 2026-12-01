@@ -19,6 +19,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -62,6 +63,38 @@ def _health(timeout: float = 1.5) -> dict | None:
         return None
 
 
+def _chromium_in(tools_dir: Path) -> str:
+    for entry in sorted(tools_dir.glob("chromium-*")):
+        for sub in ("chrome-win64/chrome.exe", "chrome-win/chrome.exe"):
+            exe = entry / sub
+            if exe.is_file():
+                return str(exe)
+    return ""
+
+
+def _bundled_browser_env() -> dict[str, str]:
+    """Chromium 和 Playwright 的实际位置。
+
+    便携包把 Chromium 放在 agent-payload/tools/chromium-*，Playwright 的 JS 包
+    随插件放在 service/vendor/playwright-core；两者都不在 HERMES_HOME 下，
+    service 自己按 home 路径找不到，这里解析好再交给它。
+    """
+    found: dict[str, str] = {}
+    if not os.environ.get("HERMES_CHROMIUM"):
+        candidate = _chromium_in(Path(get_hermes_home()) / "tools")
+        if not candidate:
+            exe = Path(sys.executable).resolve()
+            tools_dir = exe.parent.parent  # .../agent-payload/tools/python-*/python.exe
+            if tools_dir.name == "tools":
+                candidate = _chromium_in(tools_dir)
+        if candidate:
+            found["HERMES_CHROMIUM"] = candidate
+    vendor = SERVICE_DIR / "vendor" / "playwright-core"
+    if not os.environ.get("HERMES_PLAYWRIGHT") and (vendor / "package.json").is_file():
+        found["HERMES_PLAYWRIGHT"] = str(vendor)
+    return found
+
+
 def _ensure_service(timeout: float = 25.0) -> dict | None:
     global _process
     info = _health()
@@ -78,10 +111,16 @@ def _ensure_service(timeout: float = 25.0) -> dict | None:
         if not SERVER_JS.is_file():
             logger.error("zero-distribute: 缺少 %s", SERVER_JS)
             return None
-        log_path = Path(get_hermes_home()) / "distribution" / "service-boot.log"
+        home = Path(get_hermes_home())
+        log_path = home / "distribution" / "service-boot.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
+        # service 只认 HERMES_HOME 解析数据目录；这里把 Python 侧解析好的 home 显式传下去，
+        # 免得它按插件位置或当前工作目录去拼。
+        env["HERMES_HOME"] = str(home)
         env["HERMES_DIST_PORT"] = str(PORT)
+        for key, value in _bundled_browser_env().items():
+            env.setdefault(key, value)
         try:
             with open(log_path, "a", encoding="utf-8") as log_file:
                 _process = subprocess.Popen(
@@ -171,8 +210,8 @@ PUBLISH_SCHEMA = _schema(
         "tags": _str("话题，空格或逗号分隔，可带 #。"),
         "accountIds": {"type": "array", "items": {"type": "string"},
                        "description": "发到哪些账号，用 zero_channels 返回的 accountId。"},
-        "platforms": {"type": "array", "items": {"type": "string"},
-                      "enum": ["douyin", "wechat_channels", "xiaohongshu"],
+        "platforms": {"type": "array",
+                      "items": {"type": "string", "enum": ["douyin", "wechat_channels", "xiaohongshu"]},
                       "description": "不指定账号时，按平台发给该平台全部账号。"},
         "mode": {"type": "string", "enum": ["publish", "draft"],
                  "description": "publish=直接发布（直连只支持这个）。"},
