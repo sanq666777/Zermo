@@ -2864,6 +2864,15 @@ def _pre_compress_memory_context(agent: Any, messages: list, checkpoint_required
             _maybe_ctx = memory_manager.on_pre_compress(messages, evidence_messages=evidence_messages)
             if isinstance(_maybe_ctx, str):
                 memory_context = sanitize_memory_context(_maybe_ctx)
+    # 第七批任务合同：接官方压缩的 memory_context 保留列表，摘要里必须留下合同原文。
+    try:
+        from agent.task_contract import summary_block
+
+        _contract_block = summary_block(agent)
+        if _contract_block:
+            memory_context = "\n\n".join(part for part in (memory_context, _contract_block) if part)
+    except Exception:
+        pass
     return memory_context
 
 

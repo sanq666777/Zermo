@@ -1140,6 +1140,14 @@ def _commit_tool_result(
             logging.debug("Tool %s completed in %.2fs", function_name, tool_duration)
             _log_result = verbose_text(function_result)
             logging.debug("Tool result (%d chars): %s", len(_log_result), _log_result)
+    # 第七批：交付闸门与任务合同的轮内顺序（改动位置、验证命令位置、工具调用次数）。
+    try:
+        from agent.deliver_gate import note_tool_outcome
+
+        note_tool_outcome(agent, function_name, function_args, function_result,
+                          is_error=is_error, blocked=blocked)
+    except Exception as _dg_err:
+        logging.debug("deliver-gate bookkeeping failed: %s", _dg_err)
 
     agent._current_tool = None
     _status_suffix = " (error)" if is_error else ""

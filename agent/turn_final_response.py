@@ -380,6 +380,9 @@ def finish_text_response(
     if _sg.continue_turn:
         final_response = None
         return _verdict("continue")
+    # 第七批交付闸门：放行时可能由代码在回答末尾追加了「未验证」行，以 verdict 为准。
+    if isinstance(_sg.final_response, str):
+        final_response = _sg.final_response
 
     # Plugins rewrite the reply BEFORE it is appended and flushed: SQLite treats a non-blank
     # assistant row as settled, so a transform after this write would reach the user but never
@@ -395,7 +398,13 @@ def finish_text_response(
     # person typed as a password/token is masked here, after transforms, before either exit.
     from agent.session_secrets import redact_known_secrets
     final_response = redact_known_secrets(final_response, agent)
-    if _transformed:
+    # 第七批交付闸门：代码生成的「未验证」行接在 transform 之后，插件改写也吞不掉。
+    _dg_note = str(getattr(agent, "_deliver_gate_final_note", "") or "")
+    _dg_appended = False
+    if _dg_note and isinstance(final_response, str) and final_response.strip() and _dg_note not in final_response:
+        final_response = final_response.rstrip() + "\n\n" + _dg_note
+        _dg_appended = True
+    if _transformed or _dg_appended:
         if _promoted:
             final_msg["api_content"] = final_response
         else:

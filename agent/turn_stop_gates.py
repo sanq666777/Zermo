@@ -77,6 +77,17 @@ def _pre_verify_nudge(agent, final_response, attempt: int) -> Optional[str]:
     return None
 
 
+def _deliver_gate(agent) -> tuple[Optional[str], Optional[str]]:
+    """第七批交付闸门：改过文件却没验证 → 最多推一次；推完仍没验证 → 代码追加一行。"""
+    try:
+        from agent.deliver_gate import evaluate_stop
+
+        return evaluate_stop(agent)
+    except Exception:
+        logger.debug("deliver gate check failed", exc_info=True)
+        return None, None
+
+
 def _kanban_stop_nudge(agent, messages) -> Optional[str]:
     """Workers must end with a terminal board tool (kanban_complete / kanban_block /
     kanban_request_review / kanban_request_changes); a narrated stop is recorded
@@ -186,6 +197,24 @@ def apply_stop_gates(
         # Internal nudge: stay silent on the terminal, debug-log only.
         logger.debug("verification stop-loop nudge issued (attempt %d)", agent._verification_stop_nudges)
         return verdict
+
+    # 第七批交付闸门：纯代码判断这一轮改过文件之后有没有跑验证。最多推一次；
+    # 推完仍没验证就放行，并由代码在回答末尾追加「未验证」行。
+    _dg_nudge, _dg_note = _deliver_gate(agent)
+    if _dg_nudge:
+        agent._deliver_gate_nudges = int(getattr(agent, "_deliver_gate_nudges", 0) or 0) + 1
+        final_msg["finish_reason"] = "deliver_gate_continue"
+        _append_interim_answer(
+            agent, final_msg, messages, conversation_history, "deliver-gate interim flush failed"
+        )
+        verdict = _continue(_dg_nudge, "_deliver_gate_synthetic")
+        logger.debug("deliver-gate nudge issued (attempt %d)", agent._deliver_gate_nudges)
+        return verdict
+    if _dg_note:
+        # 先记在 agent 上，等 transform 插件改写完之后再由代码接到最终回答末尾，
+        # 这样插件改写也不会把这一行吞掉。
+        agent._deliver_gate_final_note = _dg_note
+        logger.debug("deliver-gate unverified note queued")
 
     _attempt = getattr(agent, "_pre_verify_nudges", 0)
     _verify_nudge2 = _pre_verify_nudge(agent, final_response, _attempt)

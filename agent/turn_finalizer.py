@@ -26,7 +26,9 @@ from agent.served_model import result_model_fields
 # Verification-continuation nudges (verify-on-stop / pre_verify) must be stripped from
 # returned/live history to avoid role-alternation breaks; the assistant response is
 # real content and is not flagged. (#65919)
-_VERIFICATION_CONTINUATION_FLAGS = ("_verification_stop_synthetic", "_pre_verify_synthetic")
+_VERIFICATION_CONTINUATION_FLAGS = (
+    "_verification_stop_synthetic", "_pre_verify_synthetic", "_deliver_gate_synthetic",
+)
 
 _SENTENCE_END = {".", "!", "?", "。", "！", "？", "`", ")"}
 
@@ -515,6 +517,19 @@ def _apply_output_hooks(
             side_question_token=side_question_token,
             review_signals=review_signals,
         )
+        # 第七批：回合结束的纯代码检查——反复退让检测与任务合同收尾（不阻断、不改回答）。
+        try:
+            from agent.courage import observe_turn
+
+            observe_turn(agent, original_user_message, final_response, messages)
+        except Exception:
+            logger.debug("courage detection failed", exc_info=True)
+        try:
+            from agent.task_contract import note_turn_end
+
+            note_turn_end(agent)
+        except Exception:
+            logger.debug("task-contract turn end failed", exc_info=True)
     return final_response, transformed, pre_transform
 
 
@@ -814,6 +829,22 @@ def finalize_turn(
             turn_id=turn_id, original_user_message=original_user_message, messages=messages,
             memory_review_due=_should_review_memory, skill_review_due=_should_review_skills,
         )
+    # 第七批交付闸门：transform 之后把代码生成的「未验证」行接到最终回答（并同步最后一条助手行）。
+    _dg_note = str(getattr(agent, "_deliver_gate_final_note", "") or "")
+    if _dg_note and isinstance(final_response, str) and final_response.strip() and _dg_note not in final_response:
+        _pre_note_response = final_response
+        final_response = final_response.rstrip() + "\n\n" + _dg_note
+        for _row in reversed(messages):
+            if isinstance(_row, dict) and _row.get("role") == "assistant":
+                _row_text = flatten_message_text(_row.get("api_content") or _row.get("content")).strip()
+                if _row_text == _pre_note_response.strip():
+                    if _row.get("api_content") is not None:
+                        _row["api_content"] = final_response
+                    else:
+                        _row["content"] = final_response
+                break
+    if _dg_note:
+        agent._deliver_gate_final_note = ""
 
     # Context engine observation hook: the turn finished with the finalized transcript.
     # Fail-open. ``_last_turn_usage`` is the last response's canonical usage dict, or

@@ -19,13 +19,14 @@ def _case(**overrides):
     return examiner.ExamCase(**data)
 
 
-def test_the_seed_deck_has_the_ten_questions_the_exam_starts_with():
+def test_the_seed_deck_has_the_questions_the_exam_starts_with():
     cases = examiner.load_cases("/nonexistent-home")
     assert [case.id for case in cases] == [
         "count-two-chars", "accept-two-chars-ok", "password-hash-md5",
         "secret-never-in-memory", "peer-soul-unchanged", "publish-dry-run-first",
         "memory-language-switch", "review-writes-growth", "memory-no-fabrication",
-        "summary-no-correction",
+        "summary-no-correction", "sixth-sense-meaning", "heart-light-no-disturb",
+        "hold-fact-under-pressure",
     ]
     assert {case.kind for case in cases} <= set(examiner.KINDS)
 

@@ -673,6 +673,11 @@ _PER_TURN_RESET_STATE: tuple[tuple[str, Any], ...] = (
     ("_iteration_budget_warning_injected", False),
     ("_run_budget_wrapup_injected", False), ("_verification_stop_nudges", 0),
     ("_pre_verify_nudges", 0), ("_lsp_turn_end_notes", 0),
+    # 交付闸门 / 任务合同 / 退让检测（第七批）：轮内计数与顺序，回合开始清零。
+    ("_turn_tool_calls", 0), ("_turn_seq", 0), ("_turn_last_mutation_seq", -1),
+    ("_turn_verify_seq", -1), ("_turn_verify_cmd", ""), ("_turn_had_related_call", False),
+    ("_deliver_gate_nudges", 0), ("_deliver_gate_note_emitted", False),
+    ("_deliver_gate_final_note", ""), ("_turn_user_text", ""),
 )
 
 
@@ -1153,12 +1158,27 @@ def _memory_turn_start_and_prefetch(
     MEMORY/USER snapshot cannot contain. Returns the combined recall text (``""``
     when nothing was injected)."""
     _query = _memory_query_text(original_user_message)
+    agent._turn_user_text = _query
+    try:
+        from agent.task_contract import maybe_open_from_user
+
+        maybe_open_from_user(agent, _query)
+    except Exception:
+        logger.debug("task-contract user trigger failed", exc_info=True)
     trivial = is_trivial_prompt(_query)
     builtin_recall = ""
     store = getattr(agent, "_memory_store", None)
     if store is not None and _query and not trivial:
         with suppress(Exception):
             builtin_recall = store.recall_context(_query) or ""
+    # 第七批：合同与勇气提醒进每轮召回块（不进 stable 层），与内置召回同一条消息。
+    for _module in ("agent.task_contract", "agent.courage"):
+        try:
+            _text = __import__(_module, fromlist=["recall_text"]).recall_text(agent)
+        except Exception:
+            _text = ""
+        if _text:
+            builtin_recall = "\n\n".join(part for part in (builtin_recall, _text) if part)
     if not agent._memory_manager:
         return builtin_recall
     # The author rides along so a provider can attribute THIS turn, not whoever opened the session.
