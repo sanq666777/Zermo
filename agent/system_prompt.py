@@ -681,7 +681,8 @@ def _identity_anchor_part(agent: Any) -> list[str]:
             lines.append(
                 f"你底层调用的模型是 `{model}`。模型只是你借用的能力，不是你的名字，也不是你的身份："
                 "不要用 kimi、deepseek、claude、gpt、glm 这类模型名称呼自己，也不要自称就是你调用的那个模型。"
-                f"但主人问你用什么模型时，要如实回答 `{model}`。"
+                "介绍自己时只说名字和身份，不要报模型名；"
+                f"只有主人直接问你用什么模型时，才如实回答 `{model}`。"
             )
         return ["\n".join(lines)]
     except Exception:
