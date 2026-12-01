@@ -55,6 +55,20 @@ def _store():
     return store
 
 
+def test_named_profile_gets_no_now_line(tmp_path, monkeypatch):
+    home = tmp_path / "profiles" / "director"
+    (home / "memories").mkdir(parents=True)
+    (home / "config.yaml").write_text("", encoding="utf-8")
+    (home / "memories" / "MEMORY.md").write_text("小红书发布必须视频至少 10 秒\n", encoding="utf-8")
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    from tools.memory_tool_store import MemoryStore
+
+    store = MemoryStore()
+    store.load_from_disk()
+    recalled = store.recall_context("小红书发布")
+    assert "现在" not in recalled
+
+
 def test_internal_prompt_is_not_the_processing_line():
     home = _home()
     _memories(home)

@@ -138,7 +138,16 @@ def _create(authority, actor, params):
     if job.get('workdir'):
         launch['cwd'] = job['workdir']
     policy = build_policy(launch, config, private_secrets=private)
-    policy = replace(policy, source='cron', platform='cron', model=_load_cron_job_config(job, jid, job.get('name') or jid).model,
+    try:
+        cron_model = _load_cron_job_config(job, jid, job.get('name') or jid).model
+    except RuntimeError:
+        # A wake-gated job (pre-run ``script``) decides whether the agent runs at all. Without a
+        # model the gate only ever answers wakeAgent=false, so admission must not turn that into
+        # an error before the gate can run (Zero's heartbeat with no model configured).
+        if not job.get('script'):
+            raise
+        cron_model = ''
+    policy = replace(policy, source='cron', platform='cron', model=cron_model,
                      request_json=json.dumps({'cron_job': job, 'extra_prompt': extra, 'request_id': request_id}))
     policy = bind_launch_key(authority, sid, policy, None, config_secrets=private)
     from gateway.session_local_recovery import local_source

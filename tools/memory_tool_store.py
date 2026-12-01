@@ -383,8 +383,11 @@ class MemoryStore:
         try:
             from agent import heart_light, mood
             from agent.internal_prompts import is_internal
+            from agent.zero_only import is_zero
 
             home = self._path_for("memory").parent.parent
+            if not is_zero(home):
+                return ""
             heart_light.update(home, query=query, recall_hits=recall_hits)
             # Internal prompts (background review, heartbeats) are not something the master
             # said, so they never become the "正在处理" line.

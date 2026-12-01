@@ -99,8 +99,9 @@ def record_turn(home: str | Path | None, user_text: str, assistant_text: str = "
                 *, now: float | None = None) -> dict[str, Any] | None:
     """Update the short mood from this turn's signals; returns the new mood (None in test mode)."""
     from agent.internal_prompts import is_internal
+    from agent.zero_only import is_zero
 
-    if _test_turn(user_text) or is_internal(user_text):
+    if not is_zero(home) or _test_turn(user_text) or is_internal(user_text):
         return None
     now = time.time() if now is None else now
     data = _load(home)
@@ -133,7 +134,11 @@ def record_turn(home: str | Path | None, user_text: str, assistant_text: str = "
 
 
 def current(home: str | Path | None = None, *, now: float | None = None) -> dict[str, Any]:
+    from agent.zero_only import is_zero
+
     now = time.time() if now is None else now
+    if not is_zero(home):
+        return {"label": "平稳", "valence": 0.0, "arousal": 0.3, "cause": "", "at": now, "baseline": 0.0}
     data = _load(home)
     mood = _decayed(data.get("mood") or {}, now)
     if not mood.get("label"):
@@ -146,7 +151,11 @@ def current(home: str | Path | None = None, *, now: float | None = None) -> dict
 
 
 def describe(home: str | Path | None = None, *, now: float | None = None) -> str:
-    """One short clause for the recall block's 现在 line."""
+    """One short clause for the recall block's 现在 line (empty off Zero)."""
+    from agent.zero_only import is_zero
+
+    if not is_zero(home):
+        return ""
     mood = current(home, now=now)
     valence = float(mood.get("valence") or 0.0)
     baseline = float(mood.get("baseline") or 0.0)
@@ -168,8 +177,12 @@ def describe(home: str | Path | None = None, *, now: float | None = None) -> str
     return f"{head}；{tail}"
 
 
-def emo_value(home: str | Path | None = None, *, now: float | None = None) -> float:
-    """Signed emotion strength written into memory/daily entries as ``emo=``."""
+def emo_value(home: str | Path | None = None, *, now: float | None = None) -> float | None:
+    """Signed emotion strength written into memory/daily entries as ``emo=`` (None off Zero)."""
+    from agent.zero_only import is_zero
+
+    if not is_zero(home):
+        return None
     return round(float(current(home, now=now).get("valence") or 0.0), 2)
 
 

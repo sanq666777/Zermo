@@ -540,6 +540,18 @@ _GROWTH_REVIEW_BLOCK = (
     "reported back, and the daily soul candidate's exam is reported as one 性格成长 line.\n\n"
 )
 
+# Zero only: a dated event the user asked to be reminded about becomes a one-shot cron job
+# (agent.reminders.sync). The entry text stays the action; the exact time lives in the comment.
+_REMINDER_REVIEW_BLOCK = (
+    "**Reminders (Zero only)** — when the user asked for something at a specific time "
+    "('5 分钟后提醒我喝水', '明天 9 点叫我'), save ONE entry with the memory tool "
+    "(target='memory') whose text is only the action ('喝水'), and put the exact local time "
+    "in its metadata comment: `<!-- mem kind=event remind=2026-12-01T21:05 -->`. Code turns "
+    "that into a one-shot reminder job and marks the entry done after it fires. If the time "
+    "is vague ('晚点', '明天'), do not guess and do not save an event — ask the user what "
+    "time they mean.\n\n"
+)
+
 _MEMORY_REVIEW_PROMPT = (
     "Review the conversation above and consider saving to memory or growth if appropriate.\n\n"
     "Memory has " + _MEMORY_ROUTING_BLOCK +
@@ -1543,7 +1555,8 @@ def _append_daily_note(messages_snapshot: list[dict], review_messages: list[dict
         # Each daily entry carries the mood it was written in; recall uses it as a boost.
         from agent import mood as mood_mod
 
-        emo_tag = f" <!-- mem emo={mood_mod.emo_value(home):.2f} -->"
+        emo = mood_mod.emo_value(home)
+        emo_tag = f" <!-- mem emo={emo:.2f} -->" if emo is not None else ""
         lines = [line + emo_tag for line in lines]
         folder = home / "memories" / "daily"
         path = folder / f"{date.today().isoformat()}.md"
@@ -1618,6 +1631,7 @@ def _run_review_in_thread(
     agent: Any, messages_snapshot: list[dict], prompt: str,
     task_cfg: Optional[dict[str, Any]] = None, review_run: Optional[_BackgroundReviewRun] = None,
     review_memory: bool = False, explicit: bool = False,
+    reminder_origin: Optional[dict[str, str]] = None,
 ) -> None:
     """Daemon-thread worker: build the fork, run the prompt, surface the action summary via
     ``agent._safe_print`` / ``background_review_callback``. ``review_run`` (from
@@ -1688,6 +1702,19 @@ def _run_review_in_thread(
         _log_review_completion(st.review_usage, _classify_review_result(actions))
         if actions:
             _publish_review_summary(agent, actions)
+        if review_memory:
+            try:
+                from agent import reminders
+
+                outcome = reminders.sync(origin=reminder_origin)
+                lines = [f"提醒已排好：{item['run_at'][11:16]} {item['say']}"
+                         for item in outcome.get("scheduled") or []]
+                lines += [f"提醒没排：时间没听清，要定在几点？——{body}"
+                          for body in outcome.get("ambiguous") or []]
+                if lines:
+                    _publish_review_summary(agent, lines)
+            except Exception as exc:
+                logger.debug("Reminder sync after review skipped: %s", exc)
     except Exception as e:
         logger.warning("Background memory/skill review failed: %s", e)
         if st.review_usage:
@@ -1742,16 +1769,28 @@ def spawn_background_review_thread(
     # Per-agent overrides (agent._MEMORY_REVIEW_PROMPT etc.) keep working.
     name = _PROMPT_NAME_BY_SCOPE[(review_memory, review_skills)]
     prompt = getattr(agent, name, globals()[name])
+    if review_memory:
+        from agent.zero_only import is_zero
+
+        if is_zero():
+            prompt += _REMINDER_REVIEW_BLOCK
     if focus := (focus or "").strip():
         prompt = (
             f"{prompt}\n\nThe user explicitly requested this review with the following "
             f"focus — prioritize it over the general instructions above:\n{focus}"
         )
+    reminder_origin = None
+    if review_memory:
+        # Captured here, in the conversation's context: the review thread does not inherit it.
+        with suppress(Exception):
+            from cron.job_args import _origin_from_env
+
+            reminder_origin = _origin_from_env(None)
 
     def _target() -> None:  # resolves _run_review_in_thread at call time (tests patch it)
         _run_review_in_thread(
             agent, messages_snapshot, prompt, task_cfg=task_cfg, review_run=review_run,
-            review_memory=review_memory, explicit=explicit)
+            review_memory=review_memory, explicit=explicit, reminder_origin=reminder_origin)
 
     return _target, prompt
 

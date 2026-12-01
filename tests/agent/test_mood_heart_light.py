@@ -79,6 +79,36 @@ def test_recall_boost_logs_entity_and_emotion(tmp_path, caplog):
     assert any("[recall-boost]" in record.message for record in caplog.records)
 
 
+def test_named_profile_gets_no_mood_or_heart_light(tmp_path, monkeypatch):
+    home = tmp_path / "profiles" / "director"
+    (home / "memories").mkdir(parents=True)
+    (home / "config.yaml").write_text("", encoding="utf-8")
+    monkeypatch.setenv("HERMES_HOME", str(home))
+
+    assert mood.record_turn(None, "不对，又错了") is None
+    assert not (home / "memories" / "mood.json").exists()
+    assert heart_light.update(None, query="不对，为什么发布失败") == []
+    assert not (home / "memories" / "heart_light.json").exists()
+    assert mood.describe(None) == ""
+    assert mood.emo_value(None) is None
+    assert heart_light.describe(None) == "" and heart_light.probe(None) == ""
+
+
+def test_emotion_boost_is_zero_only(tmp_path, caplog):
+    from agent.memory_index import MemoryIndex
+
+    memories = tmp_path / "profiles" / "director" / "memories"
+    memories.mkdir(parents=True)
+    (memories.parent / "config.yaml").write_text("", encoding="utf-8")
+    (memories / "MEMORY.md").write_text(
+        "- 学校 AI 论坛 <!-- mem kind=event emo=-0.8 -->\n", encoding="utf-8")
+    index = MemoryIndex(memories)
+    assert index.ensure()
+    with caplog.at_level(logging.INFO, logger="agent.memory_index"):
+        index.recall("论坛")
+    assert not any("emotion=1" in record.message for record in caplog.records)
+
+
 def test_cron_wrapper_is_not_a_stimulus(tmp_path):
     (tmp_path / "memories").mkdir(parents=True)
     cron_prompt = ("[IMPORTANT: You are running as a scheduled cron job. DELIVERY: Your final "

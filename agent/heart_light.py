@@ -107,6 +107,10 @@ def _nearest_event(home: Path) -> tuple[int, str] | None:
 def update(home: str | Path | None = None, *, query: str = "", recall_hits: int = 0,
            tool_errors: int = 0, now: float | None = None) -> list[dict[str, Any]]:
     """Accumulate this turn's signals and return the signals currently in consciousness."""
+    from agent.zero_only import is_zero
+
+    if not is_zero(home):
+        return []
     now = time.time() if now is None else now
     base = _home(home)
     data = _load(home)
@@ -183,6 +187,10 @@ def update(home: str | Path | None = None, *, query: str = "", recall_hits: int 
 
 
 def describe(home: str | Path | None = None, *, now: float | None = None) -> str:
+    from agent.zero_only import is_zero
+
+    if not is_zero(home):
+        return ""
     now = time.time() if now is None else now
     data = _load(home)
     entered: list[dict[str, Any]] = []
@@ -202,6 +210,10 @@ def describe(home: str | Path | None = None, *, now: float | None = None) -> str
 
 def probe(home: str | Path | None = None, *, now: float | None = None) -> str:
     """Heartbeat monitor: one line per entered signal, empty when nothing is lit."""
+    from agent.zero_only import is_zero
+
+    if not is_zero(home):
+        return ""
     now = time.time() if now is None else now
     data = _load(home)
     lines = []

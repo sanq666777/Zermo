@@ -622,6 +622,9 @@ class MemoryIndex:
             except Exception:
                 return []
 
+        from agent.zero_only import is_zero
+
+        zero = is_zero(self.dir.parent)
         scored: list[Recalled] = []
         activity_hits = entity_hits = emotion_hits = 0
         now = time.time()
@@ -653,7 +656,7 @@ class MemoryIndex:
                 score += 0.5 * min(matched, 2)
                 entity_hits += 1
             emotion = _emotion_strength(body)
-            if emotion >= 0.5:
+            if zero and emotion >= 0.5:
                 score *= 1.2
                 emotion_hits += 1
             scored.append(Recalled(
