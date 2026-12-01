@@ -24,7 +24,7 @@ from agent.shared_memory import (  # noqa: E402
 def _home() -> Path:
     home = Path(tempfile.mkdtemp(prefix="zero-shared-"))
     (home / "config.yaml").write_text("plugins:\n  enabled: []\n", encoding="utf-8")
-    (home / "profile.yaml").write_text("display_name: Zero\n", encoding="utf-8")
+    (home / "profile.yaml").write_text("display_name: 爱马仕\n", encoding="utf-8")
     (home / "memories").mkdir()
     (home / "memories" / "USER.md").write_text(
         "他喜欢结论先行。\n§\n他住在上海，时区 GMT+8。\n", encoding="utf-8")
@@ -43,7 +43,10 @@ def _home() -> Path:
 
 
 def _zero(home: Path) -> SharedMemory:
-    return SharedMemory(root=home, actor_home=home, actor="default")
+    zero_home = home / "profiles" / "zero"
+    zero_home.mkdir(parents=True, exist_ok=True)
+    (zero_home / "profile.yaml").write_text("display_name: Zero\n", encoding="utf-8")
+    return SharedMemory(root=home, actor_home=zero_home, actor="zero")
 
 
 def _director(home: Path) -> SharedMemory:

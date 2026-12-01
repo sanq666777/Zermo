@@ -7,7 +7,17 @@ import logging
 from datetime import date, timedelta
 from pathlib import Path
 
+import pytest
+
 from agent import heart_light, mood
+
+
+@pytest.fixture
+def tmp_path(tmp_path_factory):
+    """Zero-only layers live on profiles/zero; keep each case on a zero home."""
+    home = tmp_path_factory.mktemp("zero") / "profiles" / "zero"
+    home.mkdir(parents=True)
+    return home
 
 
 def test_correction_lowers_mood_and_it_decays(tmp_path):

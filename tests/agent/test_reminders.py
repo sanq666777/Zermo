@@ -13,7 +13,7 @@ from agent import reminders
 NOW = datetime(2026, 12, 1, 14, 0, tzinfo=timezone(timedelta(hours=8)))
 
 
-def _home(tmp_path, monkeypatch, name="home") -> Path:
+def _home(tmp_path, monkeypatch, name="profiles/zero") -> Path:
     home = tmp_path / name
     (home / "memories").mkdir(parents=True)
     (home / "cron").mkdir()
