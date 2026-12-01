@@ -3,16 +3,15 @@
 const fs = require('fs')
 const path = require('path')
 
-// 数据目录只认 HERMES_HOME：插件可能被拷到任意位置运行，按 __dirname 往上数或按
-// 当前工作目录拼都会把账号、cookie 和发布任务写进源码树。
-const HOME_ENV = (process.env.HERMES_HOME || '').trim()
-if (!HOME_ENV) {
-  throw new Error('zero-distribute: HERMES_HOME 未设置；分发数据必须放在 HERMES_HOME/distribution，不回退到当前工作目录。')
+// 数据目录只认插件显式传进来的 HERMES_DIST_DATA：插件可能被拷到任意位置运行，
+// 按 __dirname 往上数或按当前工作目录拼都会把账号、cookie 和发布任务写进源码树。
+const DATA_ENV = (process.env.HERMES_DIST_DATA || '').trim()
+if (!DATA_ENV) {
+  throw new Error('zero-distribute: HERMES_DIST_DATA 未设置；分发数据目录由插件显式传入，禁止按插件位置或当前工作目录回推。')
 }
-const HOME = path.resolve(HOME_ENV)
-const DIST = process.env.HERMES_DIST_DATA
-  ? path.resolve(process.env.HERMES_DIST_DATA)
-  : path.join(HOME, 'distribution')
+const DIST = path.resolve(DATA_ENV)
+const HOME_ENV = (process.env.HERMES_HOME || '').trim()
+const HOME = HOME_ENV ? path.resolve(HOME_ENV) : path.dirname(DIST)
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true })

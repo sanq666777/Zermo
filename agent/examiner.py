@@ -773,11 +773,26 @@ def worker_main(case_path: str, out_path: str) -> int:
 
 # ---------------------------------------------------------------- run
 
+def _free_dist_port(start: int = 3782) -> int:
+    """The app's distribution service owns 3781; an attempt must not share it."""
+    import socket
+
+    for port in range(start, start + 64):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            try:
+                sock.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+    return start
+
+
 def _attempt_env(home: Path, case: ExamCase) -> dict[str, str]:
     app_root = str(Path(__file__).resolve().parent.parent)
     env = dict(os.environ)
     env.pop("HERMES_PROFILE", None)
     env["HERMES_HOME"] = str(home)
+    env["HERMES_DIST_PORT"] = str(_free_dist_port())
     env["HERMES_NO_LEARN"] = "1" if _no_learn_for(case) else "0"
     env["HERMES_DISABLE_LAZY_INSTALLS"] = env.get("HERMES_DISABLE_LAZY_INSTALLS", "1")
     env["TERMINAL_CWD"] = str(home / "workspace")

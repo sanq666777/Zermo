@@ -95,15 +95,38 @@ def _bundled_browser_env() -> dict[str, str]:
     return found
 
 
+_last_error = ""
+
+
+def _expected_dist() -> Path:
+    return (Path(get_hermes_home()) / "distribution").resolve()
+
+
+def _accept_service(info: dict) -> bool:
+    """端口上的服务必须属于当前 home，否则不能复用（否则任务会写进别的 home）。"""
+    global _last_error
+    actual = str(info.get("data") or "")
+    expected = _expected_dist()
+    if actual and Path(actual).resolve() != expected:
+        _last_error = f"分发服务属于另一个 home（{actual}），不是 {expected}；不复用，请换 HERMES_DIST_PORT。"
+        logger.error("[dist-home] mismatch service_data=%s expected=%s", actual, expected)
+        return False
+    logger.info("[dist-home] data=%s", actual or expected)
+    return True
+
+
 def _ensure_service(timeout: float = 25.0) -> dict | None:
-    global _process
+    global _process, _last_error
+    _last_error = ""
     info = _health()
-    if info:
+    if info and _accept_service(info):
         return info
     with _start_lock:
         info = _health()
-        if info:
+        if info and _accept_service(info):
             return info
+        if info:
+            return None
         node = _node_exe()
         if not node:
             logger.error("zero-distribute: 找不到 node（HERMES_NODE 或 %s/tools/node-*）", get_hermes_home())
@@ -112,12 +135,14 @@ def _ensure_service(timeout: float = 25.0) -> dict | None:
             logger.error("zero-distribute: 缺少 %s", SERVER_JS)
             return None
         home = Path(get_hermes_home())
-        log_path = home / "distribution" / "service-boot.log"
+        dist = home / "distribution"
+        log_path = dist / "service-boot.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
-        # service 只认 HERMES_HOME 解析数据目录；这里把 Python 侧解析好的 home 显式传下去，
-        # 免得它按插件位置或当前工作目录去拼。
+        # service 只认显式传入的 HERMES_DIST_DATA；这里把 Python 侧解析好的 home 和
+        # 数据目录一起传下去，免得它按插件位置或当前工作目录去拼。
         env["HERMES_HOME"] = str(home)
+        env["HERMES_DIST_DATA"] = str(dist)
         env["HERMES_DIST_PORT"] = str(PORT)
         for key, value in _bundled_browser_env().items():
             env.setdefault(key, value)
@@ -139,6 +164,8 @@ def _ensure_service(timeout: float = 25.0) -> dict | None:
         while time.time() < deadline:
             info = _health()
             if info:
+                if not _accept_service(info):
+                    return None
                 logger.info("zero-distribute service ready (%s)", info.get("version"))
                 return info
             if _process.poll() is not None:
@@ -152,7 +179,7 @@ def _request(path: str, method: str = "GET", payload: dict | None = None, timeou
     if _ensure_service() is None:
         return {
             "ok": False,
-            "error": "分发服务没起来（node 或 Playwright 不可用）。看 HERMES_HOME/distribution/service-boot.log。",
+            "error": _last_error or "分发服务没起来（node 或 Playwright 不可用）。看 HERMES_HOME/distribution/service-boot.log。",
         }
     data = None
     headers = {"Accept": "application/json"}
