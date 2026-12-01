@@ -31,6 +31,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
+from hermes_cli._subprocess_compat import windows_hide_flags
+
 logger = logging.getLogger(__name__)
 
 EXAM_DIRNAME = "exam"
@@ -829,6 +831,7 @@ def run_attempt(case: ExamCase, source_home: Path, *, timeout: float = ATTEMPT_T
         completed = subprocess.run(
             command, cwd=str(home / "workspace"), env=_attempt_env(home, case),
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+            creationflags=windows_hide_flags(), check=False,
         )
         if out_file.is_file():
             data = json.loads(out_file.read_text(encoding="utf-8"))

@@ -66,6 +66,24 @@ def _stop_service() -> None:
 atexit.register(_stop_service)
 
 
+def _bundled_node() -> str | None:
+    """The node that ships beside this Python, not whatever PATH happens to hold.
+
+    Portable layouts put the runtime at ``agent-payload/venv/Scripts/python.exe``
+    and node at ``agent-payload/tools/node-*/node.exe``. A target machine with no
+    node on PATH must still start the distribution service.
+    """
+    for parent in Path(sys.executable).resolve().parents:
+        if parent.name != "agent-payload":
+            continue
+        for pattern in ("tools/node-*/node.exe", "tools/node-*/bin/node"):
+            found = sorted(glob.glob(str(parent / pattern)))
+            if found:
+                return found[-1]
+        return None
+    return None
+
+
 def _node_exe() -> str | None:
     env = os.environ.get("HERMES_NODE")
     if env and Path(env).is_file():
@@ -75,6 +93,9 @@ def _node_exe() -> str | None:
         found = sorted(glob.glob(str(home / pattern)))
         if found:
             return found[-1]
+    bundled = _bundled_node()
+    if bundled:
+        return bundled
     return shutil.which("node")
 
 

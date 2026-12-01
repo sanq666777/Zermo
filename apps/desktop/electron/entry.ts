@@ -6,6 +6,7 @@ import { app } from 'electron'
 
 import { resolveDesktopHermesHome } from './data-paths'
 import { releasePackagedWorkingDirectory } from './packaged-working-directory'
+import { preparePortableHome } from './portable-home'
 import { readDesktopLaunchConfig } from './renderer-heap-flags'
 import { restoreUserProxyEnv } from './updater/system-proxy-env'
 import { hasNvidiaProprietaryDriver, wslgLaunchArgs } from './wslg-launch'
@@ -25,6 +26,19 @@ if (process.argv.includes('--hermes-sandbox-probe')) {
 // Run before main creates windows/IME integrations or spawns resident helpers.
 // Closing Hermes cannot release a CWD inherited by an out-of-tree process.
 releasePackagedWorkingDirectory(app.isPackaged || Boolean(process.env.HERMES_DESKTOP_IS_PACKAGED))
+
+// A portable zip starts release\Hermes.exe directly, so nothing outside the
+// app sets HERMES_HOME or lays down the seed. Do both before the first home
+// lookup (electron flags) and before main imports its config.
+try {
+  const portable = preparePortableHome(process.execPath, process.env)
+
+  if (portable?.seeded) {
+    console.log(`[hermes] portable home seeded: ${portable.layout.home}`)
+  }
+} catch (error) {
+  console.error('[hermes] portable home setup failed:', error)
+}
 
 function configuredElectronFlags(env: NodeJS.ProcessEnv): string[] {
   // Resolve the home exactly like main.ts does, through the shared resolver:
