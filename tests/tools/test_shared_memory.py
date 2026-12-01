@@ -103,7 +103,7 @@ def test_notes_are_shared_but_each_bot_has_its_own_lane():
         zero, director = _zero(home), _director(home)
         assert zero.note("我把下一场的分镜交给导演。", topic="派活")["ok"]
         assert director.note("收到，先把走位排出来。", topic="接活")["ok"]
-        assert (director.directory / "notes" / "default.md").is_file()
+        assert (director.directory / "notes" / "zero.md").is_file()
         assert (director.directory / "notes" / "director.md").is_file()
         notes = director.show("notes")["notes"]
         assert "交给导演" in notes and "先把走位排出来" in notes
