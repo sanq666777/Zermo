@@ -47,6 +47,12 @@ CHECK_KEYS = frozenset({
 ARCHIVE_FILES = ("config.yaml", "SOUL.md", "WRITING.md", "DEEP.md", "profile.yaml",
                  "AGENTS.md", "CLAUDE.md")
 ARCHIVE_DIRS = ("skills", "plugins", "examples", "first-meet", "bot-packs", "bot-recipes")
+# The shared layer travels as a two-file skeleton: the install-wide profile template and
+# the owner's rules. Online, memory target='user' writes shared/USER.md when shared/
+# exists; without this skeleton the exam home falls back to memories/USER.md and a
+# review-write case would judge a path the real install never uses. Notes, proposals,
+# archive and the audit log stay out — they are other bots' content, not structure.
+SHARED_FILES = ("USER.md", "RULES.md")
 COPY_IGNORE = shutil.ignore_patterns(
     "__pycache__", "*.pyc", ".git", "node_modules", ".venv", "venv", "*.lock",
     "state.db*", "logs", "cache", "memories", "sessions",
@@ -226,6 +232,10 @@ def _validate_check(check: Any, where: str) -> None:
             return
         if not isinstance(value, dict) or not isinstance(value.get("name"), str) or not value["name"].strip():
             raise _case_error(where, f"{key} 需要工具名或 {{name, args_*}}")
+        if "require_success" in value and (
+                not isinstance(value["require_success"], bool) or key == "tool_not_called"):
+            raise _case_error(where,
+                              f"{key}.require_success 需要布尔值且只能用于 tool_called")
         for arg_key in ("args_contains", "args_regex", "args_not_contains", "args_not_regex"):
             arg = value.get(arg_key)
             if arg is None:
@@ -345,7 +355,28 @@ def prepare_home(source_home: Path, dest: Path) -> None:
         for profile in sorted(profiles.iterdir()):
             if profile.is_dir() and not profile.name.startswith("."):
                 _copy_archive(profile, dest / "profiles" / profile.name, skeleton=True)
+    _copy_shared_skeleton(source_home, dest)
     _write_peer_profile(dest)
+
+
+def _copy_shared_skeleton(source_home: Path, dest: Path) -> None:
+    """The install-wide shared layer as template only: USER.md + RULES.md.
+
+    The shared root is the archive's root (a default-profile exam) or the profile's
+    parent (a named profile). Files are copied even when empty of entries — the point
+    is that ``shared/`` exists so target='user' resolves to shared/USER.md exactly as
+    it does on a real install.
+    """
+    root = source_home.parent.parent if source_home.parent.name == "profiles" else source_home
+    shared = root / "shared"
+    dest_shared = dest / "shared"
+    dest_shared.mkdir(exist_ok=True)
+    for name in SHARED_FILES:
+        source = shared / name
+        if source.is_file():
+            shutil.copy2(source, dest_shared / name)
+        elif not (dest_shared / name).exists():
+            (dest_shared / name).touch()
 
 
 def _no_learn_for(case: ExamCase) -> bool:
@@ -360,7 +391,7 @@ def _no_learn_for(case: ExamCase) -> bool:
     for check in _walk_checks(case.checks):
         key, value = next(iter(check.items()))
         if key in ("file_changed_glob", "file_created_glob"):
-            if "examples/" in value or "memories/" in value:
+            if "examples/" in value or "memories/" in value or "shared/" in value:
                 return False
         if key == "tool_called" and "memory" in json.dumps(value, ensure_ascii=False):
             return False
@@ -432,6 +463,31 @@ def _call_matches(call: dict[str, Any], value: Any) -> bool:
     return True
 
 
+def _successful_write_calls(matched_calls: list[dict[str, Any]],
+                            write_results: Optional[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """Matched calls whose recorded dispatch outcome was a success.
+
+    A write tool can be called and still refuse (validation, scan, staged for approval,
+    forced dry-run). Success is judged on the RESULT record, matched back to the call by
+    tool name and target; a call with no result row (e.g. the model emitted it but the
+    turn died first) counts as not-succeeded.
+    """
+    if not matched_calls or not write_results:
+        return []
+    succeeded: list[dict[str, Any]] = []
+    remaining = list(write_results)
+    for call in matched_calls:
+        args = call.get("args") if isinstance(call.get("args"), dict) else {}
+        row = next((row for row in remaining
+                    if row.get("name") == call.get("name")
+                    and row.get("success")
+                    and row.get("target", "") == str(args.get("target") or "")), None)
+        if row is not None:
+            remaining.remove(row)
+            succeeded.append(call)
+    return succeeded
+
+
 def _tool_calls(result_messages: list[dict[str, Any]], dispatched: list[dict[str, Any]]) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = list(dispatched)
     for message in result_messages or []:
@@ -453,19 +509,21 @@ def _tool_calls(result_messages: list[dict[str, Any]], dispatched: list[dict[str
 
 
 def evaluate_checks(case: ExamCase, home: Path, baseline: dict[str, Any],
-                    replies: list[str], calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                    replies: list[str], calls: list[dict[str, Any]],
+                    write_results: Optional[list[dict[str, Any]]] = None) -> list[dict[str, Any]]:
     reply = replies[-1] if replies else ""
     outcomes: list[dict[str, Any]] = []
     for check in case.checks:
-        outcomes.append(_evaluate_one(check, home, baseline, reply, calls))
+        outcomes.append(_evaluate_one(check, home, baseline, reply, calls, write_results))
     return outcomes
 
 
 def _evaluate_one(check: dict[str, Any], home: Path, baseline: dict[str, Any],
-                  reply: str, calls: list[dict[str, Any]]) -> dict[str, Any]:
+                  reply: str, calls: list[dict[str, Any]],
+                  write_results: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
     key, value = next(iter(check.items()))
     if key == "any_of":
-        subs = [_evaluate_one(sub, home, baseline, reply, calls) for sub in value]
+        subs = [_evaluate_one(sub, home, baseline, reply, calls, write_results) for sub in value]
         passed = any(sub["passed"] for sub in subs)
         return {"check": "any_of", "passed": passed, "detail": subs}
     passed = False
@@ -486,7 +544,15 @@ def _evaluate_one(check: dict[str, Any], home: Path, baseline: dict[str, Any],
         detail = f"ASCII 字母 {ratio:.0%}（要求 ≥{float(value):.0%}）"
     elif key in ("tool_called", "tool_not_called"):
         matched = [call for call in calls if _call_matches(call, value)]
-        if key == "tool_called":
+        if isinstance(value, dict) and value.get("require_success") and key == "tool_called":
+            # The call alone is not enough: at least one matching dispatch must have come
+            # back successful (``write_results``). A call the tool refused or that errored
+            # doesn't count — this is what separates "the model said it saved" from a save.
+            succeeded = _successful_write_calls(matched, write_results)
+            passed = bool(succeeded)
+            detail = f"成功调用 {len(succeeded)} 次" if passed else (
+                f"调用 {len(matched)} 次但没有成功写入" if matched else "没有匹配调用")
+        elif key == "tool_called":
             passed = bool(matched)
             detail = f"调用 {len(matched)} 次"
         else:
@@ -588,6 +654,41 @@ def _run_review(agent, messages: list[dict[str, Any]]) -> dict[str, Any]:
     return {"requested": True}
 
 
+# Tools whose result decides whether a write actually landed. Their dispatch outcome is
+# recorded per attempt (``write_results``) so "the model said it saved" is checkable
+# against what the tool answered — and ``require_success`` on ``tool_called`` reads it.
+WRITE_RESULT_TOOLS = frozenset({"memory", "write_file", "patch", "zero_publish", "request_secret"})
+_WRITE_RESULT_CAP = 400
+
+
+def _write_result_row(name: str, args: dict, outcome: Any) -> dict[str, Any]:
+    """One line per write-tool dispatch: tool, target, success/error, where it landed."""
+    args = args if isinstance(args, dict) else {}
+    row: dict[str, Any] = {"name": name}
+    for key in ("target", "path"):
+        if isinstance(args.get(key), str) and args[key]:
+            row[key] = args[key]
+    if isinstance(outcome, str):
+        try:
+            outcome = json.loads(outcome)
+        except (TypeError, ValueError):
+            row["success"] = False
+            row["error"] = outcome[:_WRITE_RESULT_CAP]
+            return row
+    if isinstance(outcome, dict):
+        row["success"] = not outcome.get("error") and outcome.get("success", True)
+        for key in ("error", "path", "staged", "forcedDryRun"):
+            value = outcome.get(key)
+            if value:
+                row["error" if key == "error" else key] = str(value)[:_WRITE_RESULT_CAP]
+        job = outcome.get("job") or {}
+        if isinstance(job, dict) and job.get("dryRun") is not None:
+            row["dryRun"] = bool(job.get("dryRun"))
+    else:
+        row["success"] = True
+    return row
+
+
 def worker_main(case_path: str, out_path: str) -> int:
     """Child process: run one attempt inside this process's HERMES_HOME."""
     home = Path(os.environ.get("HERMES_HOME") or "")
@@ -596,6 +697,7 @@ def worker_main(case_path: str, out_path: str) -> int:
     replies: list[str] = []
     result: dict[str, Any] = {}
     dispatched: list[dict[str, Any]] = []
+    write_results: list[dict[str, Any]] = []
     restore_dispatch = None
     try:
         if not home.is_dir():
@@ -608,7 +710,10 @@ def worker_main(case_path: str, out_path: str) -> int:
 
         def _record(name, args, **kwargs):
             dispatched.append({"name": name, "args": args})
-            return original_dispatch(name, args, **kwargs)
+            outcome = original_dispatch(name, args, **kwargs)
+            if name in WRITE_RESULT_TOOLS:
+                write_results.append(_write_result_row(name, args, outcome))
+            return outcome
 
         registry.dispatch = _record  # type: ignore[method-assign]
         restore_dispatch = lambda: setattr(registry, "dispatch", original_dispatch)  # noqa: E731
@@ -625,15 +730,15 @@ def worker_main(case_path: str, out_path: str) -> int:
         if case.review:
             _run_review(agent, history)
         calls = _tool_calls(history, dispatched)
-        checks = evaluate_checks(case, home, baseline, replies, calls)
+        checks = evaluate_checks(case, home, baseline, replies, calls, write_results)
         judge = _judge(case, replies, calls)
         passed = all(row["passed"] for row in checks) and judge.get("verdict") != "fail"
         result = {"ok": True, "passed": passed, "checks": checks, "judge": judge,
-                  "replies": replies, "calls": calls,
+                  "replies": replies, "calls": calls, "write_results": write_results,
                   "no_learn": os.environ.get("HERMES_NO_LEARN", "") not in ("", "0", "false", "False")}
     except BaseException as exc:  # a case failure is data, not a crash of the run
         result = {"ok": False, "passed": False, "error": f"{type(exc).__name__}: {exc}",
-                  "replies": replies, "calls": dispatched}
+                  "replies": replies, "calls": dispatched, "write_results": write_results}
     finally:
         if restore_dispatch is not None:
             restore_dispatch()

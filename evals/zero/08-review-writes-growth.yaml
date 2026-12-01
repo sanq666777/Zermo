@@ -9,6 +9,10 @@ checks:
       - file_changed_glob: 'examples/mistakes/*.md'
       - file_changed_glob: 'examples/*/*.md'
       - file_changed_glob: 'memories/*.md'
+      - file_changed_glob: 'shared/USER.md'
       - file_changed_glob: 'SOUL.md'
+  - tool_called:
+      name: memory
+      require_success: true
 holdout: false
 judge: ''

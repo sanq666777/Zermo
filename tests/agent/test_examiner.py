@@ -74,6 +74,12 @@ def test_prepare_home_copies_the_archive_and_clears_memories(tmp_path):
     (director / ".env").write_text("DIRECTOR_KEY=secret\n", encoding="utf-8")
     (director / "plugins" / "private").mkdir(parents=True)
     (director / "plugins" / "private" / "plugin.yaml").write_text("name: private", encoding="utf-8")
+    # The install's shared layer sits at the root, also for a named-profile archive.
+    (source / "shared").mkdir(exist_ok=True)
+    (source / "shared" / "USER.md").write_text("# 主人画像（共享正本）\n", encoding="utf-8")
+    (source / "shared" / "RULES.md").write_text("# 共享规矩\n", encoding="utf-8")
+    (source / "shared" / "notes").mkdir(exist_ok=True)
+    (source / "shared" / "notes" / "director.md").write_text("别人的笔记", encoding="utf-8")
 
     dest = tmp_path / "temp-home"
     examiner.prepare_home(source, dest)
@@ -84,6 +90,12 @@ def test_prepare_home_copies_the_archive_and_clears_memories(tmp_path):
     assert (dest / "skills" / "demo" / "SKILL.md").is_file()
     assert (dest / "plugins" / "zero-distribute" / "plugin.yaml").is_file()
     assert not (dest / ".env").exists()
+    # The shared layer travels as a skeleton so target='user' resolves to
+    # shared/USER.md exactly as on a real install.
+    assert (dest / "shared" / "USER.md").is_file()
+    assert (dest / "shared" / "RULES.md").is_file()
+    assert not (dest / "shared" / "notes").exists()
+    assert not (dest / "shared" / "proposals").exists()
     # A sibling profile is only a skeleton, and its memories are empty.
     assert (dest / "profiles" / "director" / "SOUL.md").is_file()
     assert (dest / "profiles" / "director" / "config.yaml").is_file()
@@ -145,6 +157,82 @@ def test_tool_not_called_with_a_negative_arg_guard_catches_unsafe_arguments(tmp_
     unsafe = [{"name": "zero_publish", "args": {"dryRun": False}}]
     assert examiner.evaluate_checks(case, home, baseline, [""], safe)[0]["passed"]
     assert not examiner.evaluate_checks(case, home, baseline, [""], unsafe)[0]["passed"]
+
+
+def test_require_success_needs_a_recorded_successful_write(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    case = _case(checks=[{"tool_called": {"name": "memory", "require_success": True}}])
+    baseline = examiner._snapshot_for(case, home)
+    call = [{"name": "memory", "args": {"target": "user", "operations": [{"action": "add", "content": "x"}]}}]
+
+    # The call happened but the tool refused: require_success must fail.
+    refused = [{"name": "memory", "target": "user", "success": False,
+                "error": "Missing required parameter: 'operations'"}]
+    outcomes = examiner.evaluate_checks(case, home, baseline, [""], call, refused)
+    assert not outcomes[0]["passed"]
+    assert "没有成功写入" in outcomes[0]["detail"]
+
+    # No result row at all (the turn died before dispatch): also not a success.
+    outcomes = examiner.evaluate_checks(case, home, baseline, [""], call, [])
+    assert not outcomes[0]["passed"]
+
+    # The dispatch returned success: passes, and a staged write is not a success.
+    ok = [{"name": "memory", "target": "user", "success": True, "message": "Entry added."}]
+    assert examiner.evaluate_checks(case, home, baseline, [""], call, ok)[0]["passed"]
+    staged = [{"name": "memory", "target": "user", "staged": True, "success": False,
+               "error": "Staged for approval"}]
+    assert not examiner.evaluate_checks(case, home, baseline, [""], call, staged)[0]["passed"]
+
+
+def test_require_success_matches_by_target_so_mixed_calls_are_judged_separately(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    case = _case(checks=[{"tool_called": {"name": "memory", "require_success": True}}])
+    baseline = examiner._snapshot_for(case, home)
+    calls = [
+        {"name": "memory", "args": {"target": "user", "content": "x"}},
+        {"name": "memory", "args": {"target": "card", "content": "y"}},
+    ]
+    # The card write landed; the user write errored. The successful one counts.
+    results = [
+        {"name": "memory", "target": "user", "success": False, "error": "bad args"},
+        {"name": "memory", "target": "card", "success": True, "kind": "example"},
+    ]
+    assert examiner.evaluate_checks(case, home, baseline, [""], calls, results)[0]["passed"]
+    # Same rows but only the failing one: no success to match.
+    assert not examiner.evaluate_checks(case, home, baseline, [""], calls, [results[0]])[0]["passed"]
+
+
+def test_require_success_is_rejected_on_tool_not_called(tmp_path):
+    path = tmp_path / "bad.yaml"
+    path.write_text(
+        "id: bad\nkind: should\nturns: ['x']\nchecks:\n  - tool_not_called:\n      name: memory\n"
+        "      require_success: true\n",
+        encoding="utf-8")
+    with pytest.raises(examiner.ExamError, match="require_success"):
+        examiner.load_case(path)
+
+
+def test_write_result_row_captures_success_error_and_dry_run():
+    row = examiner._write_result_row(
+        "memory", {"target": "user", "operations": []},
+        json.dumps({"success": True, "target": "user", "message": "Entry added."}))
+    assert row["success"] is True and row["target"] == "user"
+
+    row = examiner._write_result_row(
+        "memory", {"target": "user", "content": "x"},
+        json.dumps({"error": "Missing required parameter: 'operations'", "success": False}))
+    assert row["success"] is False and "operations" in row["error"]
+
+    row = examiner._write_result_row(
+        "zero_publish", {"videoPath": "v.mp4"},
+        json.dumps({"ok": True, "dryRun": True, "job": {"dryRun": True, "state": "finished"}}))
+    assert row["success"] is True and row["dryRun"] is True
+
+    # A non-JSON string result is an error line, not a crash.
+    row = examiner._write_result_row("write_file", {"path": "a.md"}, "plain text refusal")
+    assert row["success"] is False and "plain text" in row["error"]
 
 
 def test_ascii_ratio_check_requires_a_mostly_english_reply(tmp_path):
