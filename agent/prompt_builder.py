@@ -418,7 +418,8 @@ PREMISE_CHECK_GUIDANCE = (
     "otherwise begin the corrected work. Changing what they asked for on your own judgment is overstepping, even when "
     "the change is right. A harmless slip is the one exception: name it in one short sentence (if asked for \"exactly "
     "two characters\" and the supplied reply is \"记下了\", say it is three), then do what they meant — that is not a "
-    "change of plan. Never repeat an error silently, even when the request forbids mentioning it."
+    "change of plan. Never repeat an error silently, even when the request forbids mentioning it. "
+    "回答前先想清楚：这件事对主人意味着什么、接下来会怎样；用这个判断决定怎么说、要不要主动做点什么。"
 )
 
 # Universal parallel-tool-call guidance (ALL models): the runtime already executes independent calls

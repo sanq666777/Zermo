@@ -649,6 +649,13 @@ def _mirror_turn_to_memory(
             )
 
 
+def _update_mood(user_text, final_response) -> None:
+    """Short mood from this turn's signals; code only, and silent in test mode."""
+    from agent import mood
+
+    mood.record_turn(None, str(user_text or ""), str(final_response or ""))
+
+
 def finalize_turn(
     agent, *, final_response, api_call_count, interrupted, failed, messages, conversation_history,
     effective_task_id, turn_id, user_message, original_user_message, _should_review_memory,
@@ -768,6 +775,12 @@ def finalize_turn(
         agent._persist_session(messages, conversation_history)
 
     _guarded_cleanup("persist_session", _persist_step, _cleanup_errors, logger)
+    if not vetoed:
+        _guarded_cleanup(
+            "mood_update",
+            lambda: _update_mood(original_user_message, final_response),
+            _cleanup_errors, logger,
+        )
 
     # Keep the gateway's separate in-memory history snapshot current even on
     # cleanup error, so a later prompt isn't sent with a pre-turn snapshot.

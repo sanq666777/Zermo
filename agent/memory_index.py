@@ -43,7 +43,27 @@ META_RE = re.compile(r"\s*<!--\s*mem\b(?P<body>[^>]*)-->\s*$", re.IGNORECASE)
 PROTECTED_PREFIXES = ("[钉]", "[核心]", "[钉死]", "[不可删]")
 _PROTECTED_WEIGHTS = {"core", "pinned", "钉", "核心"}
 _KIND_WEIGHT = {"correction": 2.0, "preference": 1.5, "decision": 1.4,
-                "relationship": 1.3, "method": 1.2, "fact": 1.0, "event": 0.9, "routine": 0.8}
+                "relationship": 1.3, "person": 1.25, "method": 1.2, "place": 1.1,
+                "fact": 1.0, "event": 0.9, "routine": 0.8}
+_ACTIVITY_HALF_LIFE_DAYS = 3.0
+
+
+def _emotion_strength(entry: str) -> float:
+    """Signed strength of an ``emo=`` tag (metadata or inline), as 0..1."""
+    _body, meta = split_meta(entry)
+    raw = meta.get("emo")
+    if raw:
+        try:
+            return abs(float(raw))
+        except ValueError:
+            pass
+    best = 0.0
+    for match in re.finditer(r"emo=(-?\d+(?:\.\d+)?)", entry or ""):
+        try:
+            best = max(best, abs(float(match.group(1))))
+        except ValueError:
+            continue
+    return best
 
 
 # ---------------------------------------------------------------------------
@@ -603,6 +623,8 @@ class MemoryIndex:
                 return []
 
         scored: list[Recalled] = []
+        activity_hits = entity_hits = emotion_hits = 0
+        now = time.time()
         for row in rows:
             body = row["body"]
             # The prompt snapshot already carries active entries. Archived wording is
@@ -617,10 +639,30 @@ class MemoryIndex:
             elif row["source"] == "daily":
                 score *= 1.08
             score += math.log1p(row["use_count"] or 0) * 0.05
+            # Active latent layer: recently used entries stay warm (3-day half-life),
+            # names/places/events in this message wake their entries, strong emotion sticks.
+            last_used = row["last_used"] if "last_used" in row.keys() else None
+            if last_used:
+                age_days = max(0.0, (now - float(last_used)) / 86400.0)
+                activity = 0.25 * 0.5 ** (age_days / _ACTIVITY_HALF_LIFE_DAYS)
+                if activity > 0.02:
+                    score += activity
+                    activity_hits += 1
+            matched = sum(1 for token in tokens if len(token) >= 2 and token in body)
+            if matched:
+                score += 0.5 * min(matched, 2)
+                entity_hits += 1
+            emotion = _emotion_strength(body)
+            if emotion >= 0.5:
+                score *= 1.2
+                emotion_hits += 1
             scored.append(Recalled(
                 body=split_meta(body)[0], target=row["target"], source=row["source"],
                 status=row["status"], kind=kind, when=row["ts"], score=score, rowid=row["rowid"]))
         scored.sort(key=lambda item: item.score, reverse=True)
+        if activity_hits or entity_hits or emotion_hits:
+            logger.info("[recall-boost] rows=%d activity=%d entity=%d emotion=%d",
+                        len(scored), activity_hits, entity_hits, emotion_hits)
 
         picked: list[Recalled] = []
         used = 0
@@ -636,7 +678,7 @@ class MemoryIndex:
     @staticmethod
     def _query(conn: sqlite3.Connection, query: str, tokens: list[str]) -> list[sqlite3.Row]:
         base = ("SELECT e.rowid, e.body, e.target, e.source, e.status, e.kind, e.ts, e.use_count, "
-                "(-bm25(fts)) AS rank FROM fts JOIN entries e ON e.rowid = fts.rowid ")
+                "e.last_used, (-bm25(fts)) AS rank FROM fts JOIN entries e ON e.rowid = fts.rowid ")
         if tokens:
             match = " OR ".join(f'"{token}"' for token in tokens)
             sql = base + "WHERE fts MATCH ? ORDER BY rank DESC LIMIT 40"

@@ -342,6 +342,8 @@ class MemoryStore:
         """
         if not query or not query.strip():
             return ""
+        hits = []
+        deep = []
         try:
             from agent.memory_index import MemoryIndex
 
@@ -356,22 +358,52 @@ class MemoryStore:
 
                 if any(word in query for word in _DEEP_TIME_WORDS):
                     deep = search_deep(index.dir, query, limit=limit, exclude=exclude)
-                    return "\n".join(
-                        f"- [深海{(' · ' + hit.when[:10]) if hit.when else ''}] {hit.body}"
-                        for hit in deep)
-                return ""
-            self._recalled_bodies.update(hit.body for hit in hits)
-            index.record_use(hit.rowid for hit in hits)
+            if hits:
+                self._recalled_bodies.update(hit.body for hit in hits)
+                index.record_use(hit.rowid for hit in hits)
         except Exception as exc:  # recall must never block a turn
             logger.debug("builtin memory recall failed: %s", exc)
-            return ""
+        now_line = self._now_line(query, recall_hits=len(hits) + len(deep))
+        if not hits:
+            if deep:
+                lines = [f"- [深海{(' · ' + hit.when[:10]) if hit.when else ''}] {hit.body}"
+                         for hit in deep]
+                return "\n".join(part for part in (now_line, *lines) if part)
+            return now_line
         labels = {"user": "用户", "memory": "记忆"}
         lines = []
         for hit in hits:
             where = "当日记事" if hit.source == "daily" else ("已过时" if hit.status == "superseded" or hit.source == "archive" else labels.get(hit.target, "记忆"))
             when = f" · {hit.when[:10]}" if hit.when else ""
             lines.append(f"- [{where} · {hit.kind}{when}] {hit.body}")
-        return "\n".join(lines)
+        return "\n".join(part for part in (now_line, "\n".join(lines)) if part)
+
+    def _now_line(self, query: str, *, recall_hits: int = 0) -> str:
+        """The 现在 line: what is being handled + current mood + what the heart-light lit."""
+        try:
+            from agent import heart_light, mood
+            from agent.internal_prompts import is_internal
+
+            home = self._path_for("memory").parent.parent
+            heart_light.update(home, query=query, recall_hits=recall_hits)
+            # Internal prompts (background review, heartbeats) are not something the master
+            # said, so they never become the "正在处理" line.
+            doing = "" if is_internal(query) else " ".join((query or "").split())[:36]
+            parts = [f"现在：正在处理「{doing}」"] if doing else []
+            mood_text = mood.describe(home)
+            if mood_text:
+                parts.append(mood_text)
+            light = heart_light.describe(home)
+            if light:
+                parts.append(light)
+            line = "；".join(parts)
+            if len(line) > 110:
+                line = line[:108] + "…"
+            logger.info("[now-line] %s", line)
+            return line
+        except Exception:
+            logger.debug("now line skipped", exc_info=True)
+            return ""
 
     @staticmethod
     @contextmanager

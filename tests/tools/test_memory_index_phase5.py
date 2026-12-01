@@ -55,12 +55,25 @@ def _store():
     return store
 
 
+def test_internal_prompt_is_not_the_processing_line():
+    home = _home()
+    _memories(home)
+    store = _store()
+    recalled = store.recall_context(
+        "Review the conversation above and consider saving to memory or growth if appropriate.")
+    assert "正在处理" not in recalled
+    assert "Review the conversation" not in recalled
+
+
 def test_hand_edit_and_deleted_index_rebuild():
     home = _home()
     folder = _memories(home)
     _write_memory(folder, "小红书发布必须视频至少 10 秒", "朋友圈封面用半张脸侧光")
     store = _store()
-    assert store.recall_context("小红书发布") == ""  # already frozen into the prompt
+    recalled = store.recall_context("小红书发布")
+    assert recalled.startswith("现在：")  # the 现在 line always rides along
+    # Already frozen into the prompt, so no memory bullet is repeated.
+    assert not any(line.startswith("- [") for line in recalled.splitlines())
 
     # Hand edit after load: the next load absorbs it into the index.
     _write_memory(folder, "小红书发布必须视频至少 10 秒", "朋友圈封面用半张脸侧光",

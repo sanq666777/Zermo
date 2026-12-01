@@ -1540,6 +1540,11 @@ def _append_daily_note(messages_snapshot: list[dict], review_messages: list[dict
         from tools.memory_tool_store import MemoryStore
 
         home = Path(get_hermes_home())
+        # Each daily entry carries the mood it was written in; recall uses it as a boost.
+        from agent import mood as mood_mod
+
+        emo_tag = f" <!-- mem emo={mood_mod.emo_value(home):.2f} -->"
+        lines = [line + emo_tag for line in lines]
         folder = home / "memories" / "daily"
         path = folder / f"{date.today().isoformat()}.md"
         stamp = datetime.now().strftime("%H:%M")

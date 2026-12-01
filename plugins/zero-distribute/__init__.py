@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import atexit
 import glob
 import json
 import logging
@@ -41,6 +42,28 @@ BASE = f"http://127.0.0.1:{PORT}"
 
 _start_lock = threading.Lock()
 _process: subprocess.Popen | None = None
+
+
+def _stop_service() -> None:
+    """Stop only the service this process started.
+
+    A service that was reused belongs to another process (the live app); it must survive.
+    Without this, an examiner attempt leaves a detached node service holding files in the
+    temporary home, so the attempt directory can never be deleted.
+    """
+    proc = _process
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    except OSError:
+        pass
+
+
+atexit.register(_stop_service)
 
 
 def _node_exe() -> str | None:

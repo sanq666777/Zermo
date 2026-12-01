@@ -100,6 +100,36 @@ def test_service_from_the_same_home_is_reused(tmp_path, monkeypatch):
     assert module._ensure_service() == info
 
 
+def test_stop_service_terminates_only_the_child_it_started(monkeypatch):
+    module = _load_plugin()
+
+    class FakeProc:
+        def __init__(self):
+            self.terminated = False
+            self.killed = False
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            self.killed = True
+
+    proc = FakeProc()
+    monkeypatch.setattr(module, "_process", proc)
+    module._stop_service()
+    assert proc.terminated and not proc.killed
+
+    # A reused service belongs to another process; we must not stop it.
+    monkeypatch.setattr(module, "_process", None)
+    module._stop_service()
+
+
 def test_attempt_env_gets_its_own_dist_port(tmp_path):
     from agent.examiner import ExamCase, _attempt_env
 
