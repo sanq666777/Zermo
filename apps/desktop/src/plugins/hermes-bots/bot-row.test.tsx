@@ -102,16 +102,25 @@ describe('group-turn presence', () => {
   })
 })
 
-describe("the default row wears Zero's avatar until it is customized", () => {
+describe("the zero row wears Zero's avatar until it is customized", () => {
   const row = (bot: RosterRow) => (
     <BotRow bot={bot} onDelete={noop} onEdit={noop} onGroup={noop} onNewSection={noop} />
   )
 
-  it('shows zero-avatar.png on an untouched default row', () => {
-    const { container } = render(row({ connectionId: 'local', name: 'default' } as RosterRow))
+  it('shows zero-avatar.png on an untouched zero row', () => {
+    const { container } = render(
+      row({ connectionId: 'local', name: 'zero', sourceScoped: true } as RosterRow)
+    )
 
     expect(container.querySelector('img')?.getAttribute('src')).toBe(zeroAvatar)
     expect(container.querySelector('[data-hb-mood]')).toBeNull()
+  })
+
+  it('keeps the official Hermes look on the untouched default row', () => {
+    const { container } = render(row({ connectionId: 'local', name: 'default' } as RosterRow))
+
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('[data-hb-mood]')).not.toBeNull()
   })
 
   it('keeps the generated face for other bots', () => {
@@ -121,21 +130,22 @@ describe("the default row wears Zero's avatar until it is customized", () => {
     expect(container.querySelector('[data-hb-mood]')).not.toBeNull()
   })
 
-  it('leaves a default row the person customized alone', () => {
-    $botMeta.set({ default: { custom: true } })
-    const { container } = render(row({ connectionId: 'local', name: 'default' } as RosterRow))
+  it('leaves a zero row the person customized alone', () => {
+    $botMeta.set({ zero: { custom: true } })
+    const { container } = render(row({ connectionId: 'local', name: 'zero' } as RosterRow))
 
     expect(container.querySelector('img')).toBeNull()
     expect(container.querySelector('[data-hb-mood]')).not.toBeNull()
   })
 
-  it("does not put this install's Zero avatar on a remote default row", () => {
+  it("does not put this install's Zero avatar on a remote zero row", () => {
     const bot = {
       connectionId: 'mac-mini',
-      name: 'default',
+      name: 'zero',
       remoteSource: true,
       sourceScoped: true
     } as RosterRow
+
     const { container } = render(row(bot))
 
     expect(container.querySelector('img')).toBeNull()

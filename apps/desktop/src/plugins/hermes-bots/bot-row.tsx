@@ -136,7 +136,9 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   // The zero profile is Zero: it shows Zero's own avatar until the person
   // gives that row a custom look (shape/color/image tracked by meta.custom).
   // The default profile is 爱马仕 and keeps the official Hermes look.
-  const zeroFace = bot.name === 'zero' && !bot.remoteSource && !bot.sourceScoped && !meta?.custom
+  // Local profile rows on the active gateway also carry sourceScoped; that
+  // flag only tells a remote duplicate apart from this device's row.
+  const zeroFace = bot.name === 'zero' && !bot.remoteSource && !meta?.custom
   // Keep user photos/pets. Drop the 160px SVG backfill so the math face can move.
   const photo = Boolean(image && !isBackfilledFacePng(image))
   const turnBusy = useTurnBusy()

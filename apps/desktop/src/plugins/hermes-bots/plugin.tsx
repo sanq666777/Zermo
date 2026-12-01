@@ -591,7 +591,9 @@ export default {
 
           if (openedFromTitle) {
             window.setTimeout(() => {
-              const zero = $lastRoster.get().find(row => row.name === 'zero' && !row.remoteSource && !row.sourceScoped)
+              // Local profile rows on the active gateway also carry
+              // sourceScoped; only a remote duplicate must be skipped.
+              const zero = $lastRoster.get().find(row => row.name === 'zero' && !row.remoteSource)
 
               if (!zero) {
                 console.info('[zero-tab] zero profile not found; nothing to open')
