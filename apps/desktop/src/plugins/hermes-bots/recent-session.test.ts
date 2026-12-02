@@ -20,11 +20,12 @@ vi.mock('@hermes/plugin-sdk', () => ({
 }))
 vi.mock('./bot-state', () => ({ saveSelectedRosterBot: () => undefined }))
 vi.mock('./canonical-chat', () => ({
+  notifyBotOpenFailure: vi.fn(),
   prepareBotSource,
   resolveExpectHistory: (summary: { message_count?: number; live_message_count?: number } | null | undefined) =>
     (summary?.live_message_count ?? summary?.message_count ?? 1) > 0
 }))
-vi.mock('./roster-actions', () => ({ openRosterBot }))
+vi.mock('./roster-actions', () => ({ openRosterBot, waitForGatewayReady: async () => true }))
 vi.mock('./routing', () => ({
   botConnectionRoute: () => ({ connectionId: 'local', mode: 'local', profile: 'researcher' }),
   botWorkspaceOwnerKey: () => 'bot:local::researcher',

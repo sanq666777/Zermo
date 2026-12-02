@@ -5,7 +5,7 @@ import { botRosterKey, filterBots, preferReachableSameNameRows } from './data'
 import type { $groupChats } from './group-chat'
 import { groupChatMemberBots, groupChatNames, groupLastActivity } from './group-membership'
 import { sortGroupRosterRows } from './group-order'
-import { isBotHidden, isBotHiddenByDefault, isBotPinnedByDefault } from './hidden-bots'
+import { isBackendDefaultRow, isBotHiddenByDefault, isBotPinnedByDefault } from './hidden-bots'
 import { filterBotsByGateway, groupMatchesRosterFilters, rosterGatewaySections } from './roster-sections'
 import type { rosterGatewayOptions } from './roster-sections'
 import { botRosterMeta } from './routing'
@@ -96,8 +96,9 @@ export function deriveRosterRows(input: RosterRowsInput) {
   const activeSourceRoster = roster.filter(bot => !bot.remoteSource)
   // Explicitly hidden rows remain fully alive and recoverable at the bottom.
   // The backend's own default profile (爱马仕, the 会话 tab) is not a roster
-  // member at all — it is neither visible nor in the reveal list.
-  const hiddenBots = roster.filter(bot => isBotHidden(bot, allMeta))
+  // member at all — it is neither visible nor in the reveal list, even if a
+  // stale meta says hidden:false.
+  const hiddenBots = roster.filter(bot => isBotHiddenByDefault(bot, allMeta) && !isBackendDefaultRow(bot))
   const visibleRoster = roster.filter(bot => !isBotHiddenByDefault(bot, allMeta))
   const gatewayRoster = filterBotsByGateway(visibleRoster, gatewayFilter)
 

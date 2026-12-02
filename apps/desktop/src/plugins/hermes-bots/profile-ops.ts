@@ -447,6 +447,10 @@ export async function deleteBot(bot: RosterRow) {
     throw new Error('The default profile cannot be deleted.')
   }
 
+  if (String(route?.targetProfile || bot.name || '').trim().toLowerCase() === 'zero') {
+    throw new Error('Zero is the primary bot and cannot be deleted.')
+  }
+
   if (typeof host.deleteProfile === 'function') {
     if (route) {
       await host.deleteProfile(route)

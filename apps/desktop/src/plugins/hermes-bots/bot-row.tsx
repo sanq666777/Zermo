@@ -66,7 +66,8 @@ import {
   isBotHiddenByDefault,
   isBotPinnedByDefault,
   isHiddenMeta,
-  isPinnedMeta
+  isPinnedMeta,
+  isZeroBot
 } from './hidden-bots'
 import { useBots } from './i18n'
 import { displayName, stripPreviewMarkdown } from './labels'
@@ -396,7 +397,7 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
             on the next paint. Leave the toggle off for those; every row the
             person chose to hide keeps a working Unhide. */}
         <ContextMenuItem
-          disabled={hidden && !isBotHidden(bot, allMeta)}
+          disabled={isZeroBot(bot) || (hidden && !isBotHidden(bot, allMeta))}
           onSelect={() => {
             void ensureBotMetadata(bot)
               .then(current => {
@@ -507,8 +508,8 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
             ) : null}
           </ContextMenuSubContent>
         </ContextMenuSub>
-        {isDefaultBot(bot) ? null : <ContextMenuSeparator />}
-        {isDefaultBot(bot) ? null : (
+        {isZeroBot(bot) || isDefaultBot(bot) ? null : <ContextMenuSeparator />}
+        {isZeroBot(bot) || isDefaultBot(bot) ? null : (
           <ContextMenuItem onSelect={() => onDelete(bot)} variant="destructive">
             {t.common.delete}
           </ContextMenuItem>

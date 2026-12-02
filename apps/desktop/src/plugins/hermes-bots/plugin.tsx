@@ -72,7 +72,6 @@ import { groupWorkspaceOwnerKey } from './group-membership'
 import { annotateOrphanedGroupChatMembers } from './hygiene'
 import { BOTS_LOCALES, botsText } from './i18n'
 import { displayName } from './labels'
-import { openBotRecentSession } from './recent-session'
 import { startBotRelay, stopBotRelay } from './relay'
 import { $activityToasts } from './roster-actions'
 import {
@@ -87,6 +86,12 @@ import { startScreenAutoRaise } from './screen-autoraise'
 import { ProfileGroupScreenPortal } from './screen-portal'
 import { startHideSweepScheduler } from './session-sweep'
 import { bumpBotOpenGeneration, getBotOpenGeneration, ID, setPluginCtx } from './shared'
+import {
+  captureSessionsTabSession,
+  captureZeroTabSession,
+  restoreSessionsTabSession,
+  restoreZeroTabSession
+} from './tab-session-memory'
 import { TeammateWaits } from './teammate-waits'
 import type { GroupChat, RosterRow } from './types'
 import { loadBotSections } from './user-sections'
@@ -592,6 +597,10 @@ export default {
         if (visible) {
           restoreDismissedOnRegister = true
 
+          // Leaving 会话 for ZERO: remember the conversation it was showing so
+          // the next return lands back on it.
+          captureSessionsTabSession()
+
           // A press on the ZERO title is the person asking for Zero's own chat.
           // Startup restore and a tab that was already active never set the flag.
           const openedFromTitle = zeroTabUserClick
@@ -609,7 +618,7 @@ export default {
                 return
               }
 
-              void openBotRecentSession(zero)
+              void restoreZeroTabSession(zero)
             }, 0)
           }
 
@@ -641,12 +650,16 @@ export default {
           // Returning to 会话 drops any armed title press: the next Bots entry is
           // either a fresh user press or a startup restore, never this stale one.
           zeroTabUserClick = false
+          // Leaving ZERO: remember the bot conversation it was showing.
+          captureZeroTabSession()
           // Strand any owner wake still dialing. Its SDK open will fail the
           // workspace token too; this plugin generation prevents that expected
           // cancellation from showing an error after the user deliberately
           // returned to Sessions.
           bumpBotOpenGeneration()
           host.setWorkspaceScope?.('sessions')
+          // Return to the conversation 会话 was showing when it was left.
+          window.setTimeout(() => void restoreSessionsTabSession(), 0)
         }
 
         syncRoutinesPane()

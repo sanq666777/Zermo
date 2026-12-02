@@ -232,6 +232,7 @@ const en: BotsMessages = {
     openChatFailedTitle: botName => `Could not open ${botName}’s chat`,
     openChatFailedMessage: 'Try again.',
     openGateways: 'Open Gateways',
+    connectingGateway: 'Connecting…',
     chatEmpty: 'Say something to get started.',
     kickoff: 'Hey, tell me about yourself!'
   },
@@ -666,6 +667,7 @@ const ja: BotsMessages = {
     openChatFailedTitle: botName => `${botName} のチャットを開けませんでした`,
     openChatFailedMessage: 'もう一度お試しください。',
     openGateways: 'ゲートウェイを開く',
+    connectingGateway: '接続しています…',
     chatEmpty: '何か書いて始めましょう。',
     kickoff: 'こんにちは、自己紹介をしてください！'
   },
@@ -1093,6 +1095,7 @@ const zh: BotsMessages = {
     openChatFailedTitle: botName => `无法打开 ${botName} 的聊天`,
     openChatFailedMessage: '请重试。',
     openGateways: '打开网关',
+    connectingGateway: '正在连接…',
     chatEmpty: '说点什么开始吧。',
     kickoff: '你好，介绍一下你自己吧！'
   },
@@ -1513,6 +1516,7 @@ const zhHant: BotsMessages = {
     openChatFailedTitle: botName => `無法開啟 ${botName} 的聊天`,
     openChatFailedMessage: '請再試一次。',
     openGateways: '開啟閘道',
+    connectingGateway: '正在連線…',
     chatEmpty: '說點什麼開始吧。',
     kickoff: '你好，介紹一下你自己吧！'
   },

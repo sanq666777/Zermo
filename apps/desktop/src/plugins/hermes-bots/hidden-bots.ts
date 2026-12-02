@@ -54,8 +54,14 @@ export function isBackendDefaultRow(bot: RosterRow): boolean {
   return isDefaultBot(bot) && !isZeroBot(bot)
 }
 
-/** The single-meta shape `ensureBotMetadata` hands a menu handler. */
+/** The single-meta shape `ensureBotMetadata` hands a menu handler. Zero can
+ *  never be hidden; the backend default is always hidden; anyone else hides
+ *  only by an explicit flag. */
 export function isHiddenMeta(bot: RosterRow, meta: BotMeta | null | undefined): boolean {
+  if (isZeroBot(bot)) {
+    return false
+  }
+
   if (meta?.hidden) {
     return true
   }
@@ -99,7 +105,10 @@ export function fallbackSelectionAfterHide(name: string) {
   const visible = $lastRoster.get().filter(bot => botSelectionKey(bot) !== name && !isBotHiddenByDefault(bot, meta))
 
   if (visible.length) {
-    $selectedBot.set(botSelectionKey(visible[0]))
+    // Zero is the roster's default bot: fall back to it before any other row.
+    const first = visible.find(isZeroBot) || visible[0]
+
+    $selectedBot.set(botSelectionKey(first))
 
     return
   }

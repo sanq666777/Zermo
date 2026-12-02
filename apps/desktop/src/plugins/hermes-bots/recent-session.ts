@@ -16,8 +16,8 @@ import * as sdk from '@hermes/plugin-sdk'
 import { haptic, host } from '@hermes/plugin-sdk'
 
 import { saveSelectedRosterBot } from './bot-state'
-import { prepareBotSource, resolveExpectHistory } from './canonical-chat'
-import { openRosterBot } from './roster-actions'
+import { notifyBotOpenFailure, prepareBotSource, resolveExpectHistory } from './canonical-chat'
+import { openRosterBot, waitForGatewayReady } from './roster-actions'
 import { botConnectionRoute, botWorkspaceOwnerKey, setBotsWorkspaceOwner } from './routing'
 import type { RosterRow } from './types'
 
@@ -39,23 +39,46 @@ export async function openBotRecentSession(bot: RosterRow): Promise<boolean> {
     return openRosterBot(bot)
   }
 
+  return openBotSessionById(bot, recent.id, { intent: 'tab', expectHistory: resolveExpectHistory(bot.last_session) })
+}
+
+/** Restore one exact session in a bot's workspace (the ZERO tab's last
+ *  session). Same open contract as the recent-session menu item, but the id
+ *  is given rather than derived from the roster row. */
+export async function openBotSessionById(
+  bot: RosterRow,
+  sessionId: string,
+  { intent = 'in-place', expectHistory }: { expectHistory?: boolean; intent?: 'in-place' | 'tab' } = {}
+): Promise<boolean> {
+  if (typeof host.openSession !== 'function') {
+    return false
+  }
+
   haptic('tap')
   saveSelectedRosterBot(bot)
   const ownerKey = botWorkspaceOwnerKey(bot)
   setBotsWorkspaceOwner(ownerKey, bot)
 
+  // A launch click can beat the gateway socket. Wait for it; only a real
+  // timeout surfaces the Open Gateways prompt.
+  if (!(await waitForGatewayReady())) {
+    notifyBotOpenFailure(new Error('The gateway did not connect in time.'), bot, 'reach')
+
+    return false
+  }
+
   try {
     await prepareBotSource(bot)
     const route = botConnectionRoute(bot)
 
-    await host.openSession(recent.id, {
+    await host.openSession(sessionId, {
       ...(route ? { route } : {}),
       profile: bot.name,
       // A tab beside the Bot Chat, never in its place: the canonical chat
       // stays where the row click expects it (same shape as `+` side threads).
-      intent: 'tab',
+      intent,
       awaitHydration: true,
-      expectHistory: resolveExpectHistory(bot.last_session),
+      expectHistory: expectHistory ?? false,
       forceResume: true,
       hydrationTimeoutMs: Number.isFinite(sdk.BOT_CHAT_SESSION_HYDRATION_TIMEOUT_MS)
         ? sdk.BOT_CHAT_SESSION_HYDRATION_TIMEOUT_MS

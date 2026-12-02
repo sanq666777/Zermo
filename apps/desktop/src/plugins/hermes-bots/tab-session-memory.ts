@@ -1,0 +1,111 @@
+/**
+ * Per-tab session memory for the two top-level tabs: 会话 (the ordinary
+ * sessions workspace, 爱马仕's chats) and ZERO (the bots sidebar).
+ *
+ * Switching to ZERO used to leave the 会话 workspace sitting on Zero's chat,
+ * and coming back to 会话 never returned to the conversation the person was
+ * reading. Each tab now remembers the session that was open when it was left
+ * and restores it on the next user switch. Presentation only: a restore is an
+ * ordinary open, never a new identity preference.
+ */
+
+import { host } from '@hermes/plugin-sdk'
+
+import { $lastRoster, isDefaultBot } from './data'
+import { openBotRecentSession, openBotSessionById } from './recent-session'
+import type { RosterRow } from './types'
+
+export interface TabSession {
+  profile: string
+  sessionId: string
+}
+
+let sessionsTabSession: TabSession | null = null
+let zeroTabSession: TabSession | null = null
+
+function focusedSnapshot(): TabSession | null {
+  const sessionId = String(host.state?.focusedStoredSessionId?.get?.() || '').trim()
+
+  const profile = String(host.state?.focusedSessionProfile?.get?.() || host.state?.profile?.get?.() || '')
+    .trim()
+    .toLowerCase()
+
+  return sessionId && profile ? { profile, sessionId } : null
+}
+
+/** Called as the 会话 tab is being left for ZERO. */
+export function captureSessionsTabSession() {
+  const snapshot = focusedSnapshot()
+
+  if (snapshot && snapshot.profile === 'default') {
+    sessionsTabSession = snapshot
+  }
+}
+
+/** Called as the ZERO tab is being left for 会话. */
+export function captureZeroTabSession() {
+  const snapshot = focusedSnapshot()
+
+  if (snapshot && snapshot.profile !== 'default') {
+    zeroTabSession = snapshot
+  }
+}
+
+function isShowing(sessionId: string): boolean {
+  return String(host.state?.focusedStoredSessionId?.get?.() || '').trim() === sessionId
+}
+
+/** Re-open the 会话 tab's remembered session. With no memory yet, fall back to
+ *  爱马仕's newest listed session; with neither, leave the app's own state. */
+export async function restoreSessionsTabSession(): Promise<void> {
+  if (typeof host.openSession !== 'function') {
+    return
+  }
+
+  const memory = sessionsTabSession
+  const target = memory?.sessionId || defaultProfileRecentSessionId()
+
+  if (!target || isShowing(target)) {
+    return
+  }
+
+  try {
+    await host.openSession(target, {
+      profile: memory?.profile || 'default',
+      awaitHydration: true,
+      forceResume: true
+    })
+  } catch {
+    /* the session is gone — leave whatever the sessions workspace shows */
+  }
+}
+
+/** Re-open the ZERO tab's remembered bot session, or fall back to Zero's
+ *  recent conversation when there is no memory yet. */
+export async function restoreZeroTabSession(zero: RosterRow): Promise<boolean> {
+  const memory = zeroTabSession
+
+  const bot = memory
+    ? $lastRoster.get().find(row => !row.remoteSource && String(row.name).toLowerCase() === memory.profile)
+    : undefined
+
+  if (memory && bot && !isShowing(memory.sessionId)) {
+    return openBotSessionById(bot, memory.sessionId, { intent: 'in-place', expectHistory: true })
+  }
+
+  if (memory && bot) {
+    return true
+  }
+
+  return openBotRecentSession(zero)
+}
+
+/** The 会话 profile's newest listed session, used when the tab has no memory
+ *  yet. The backend `default` row is not a roster row, but it is still in the
+ *  raw roster the pane hands down. */
+export function defaultProfileRecentSessionId(): string | null {
+  const row = $lastRoster.get().find(bot => !bot.remoteSource && isDefaultBot(bot))
+  const id = String(row?.last_session?.id || '').trim()
+
+  return id || null
+}

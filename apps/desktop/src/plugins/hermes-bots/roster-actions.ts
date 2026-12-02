@@ -25,6 +25,7 @@ import { $groupChats, $groupChatWorkspace } from './group-chat'
 import { openGroupChat } from './group-chat-view'
 import { liveGroupChatNames } from './group-membership'
 import { closeGroupChatMainTab, groupOpenOrigin } from './group-panes'
+import { botsText } from './i18n'
 import { displayName } from './labels'
 import { botRosterMeta, botWorkspaceOwnerKey, setBotsWorkspaceOwner } from './routing'
 import { botCanonicalSessionId } from './row-helpers'
@@ -231,6 +232,59 @@ export interface OpenRosterBotOptions {
   intent?: BotChatOpenIntent
 }
 
+/** Wait for the active gateway socket to be usable before an open dials it.
+ *  A click in the first seconds of a launch used to race the gateway restart
+ *  and error immediately; instead post one "connecting…" notice and give the
+ *  socket up to `timeoutMs`. Resolves true when open, false on timeout (the
+ *  caller then shows the normal failure toast with its Open Gateways action).
+ *  Older desktops without the gateway atom count as ready. */
+export async function waitForGatewayReady(timeoutMs = 60_000): Promise<boolean> {
+  const gateway = host.state?.gateway
+  const state = typeof gateway?.get === 'function' ? gateway.get() : undefined
+
+  // No atom, or a socket that has not begun dialing, is not a startup race:
+  // open straight away. Only an in-flight/failed connection is worth waiting on.
+  if (!state || state === 'open' || state === 'idle') {
+    return true
+  }
+
+  host.notify?.({ kind: 'info', message: botsText().bot.connectingGateway })
+
+  return new Promise<boolean>(resolve => {
+    let settled = false
+    let unsubscribe: (() => void) | undefined
+
+    const finish = (ready: boolean) => {
+      if (settled) {
+        return
+      }
+
+      settled = true
+
+      try {
+        unsubscribe?.()
+      } catch {
+        /* the atom already dropped the listener */
+      }
+
+      clearTimeout(timer)
+      resolve(ready)
+    }
+
+    const timer = setTimeout(() => finish(gateway.get?.() === 'open'), Math.max(0, timeoutMs))
+
+    try {
+      unsubscribe = gateway.listen?.(next => {
+        if (next === 'open') {
+          finish(true)
+        }
+      })
+    } catch {
+      /* no listener: the timer decides from the current state */
+    }
+  })
+}
+
 export async function openRosterBot(bot: RosterRow, { intent = 'in-place' }: OpenRosterBotOptions = {}): Promise<boolean> {
   const generation = bumpBotOpenGeneration()
   const key = botRosterKey(bot)
@@ -308,6 +362,20 @@ export async function openRosterBot(bot: RosterRow, { intent = 'in-place' }: Ope
   // backend start so the row can acknowledge it in this same turn (#120277).
   // Highlight, routing, drafts, and running turns are unchanged.
   $pendingBotOpen.set({ generation, key })
+
+  // A launch click can land before the gateway socket is up. Wait for it
+  // rather than failing the open; only a real timeout surfaces an error.
+  if (!(await waitForGatewayReady())) {
+    if (generation === getBotOpenGeneration()) {
+      $openBotChat.set(null)
+      restorePreviousGroup()
+      notifyBotOpenFailure(new Error('The gateway did not connect in time.'), bot, 'reach')
+    }
+
+    settlePendingBotOpen(generation)
+
+    return false
+  }
 
   try {
     // Activation selects this row's source only. Canonical identity is resolved
