@@ -58,6 +58,12 @@ export { $pendingBotOpen } from './shared'
  *  from render. */
 export const $botChatFocused = atom(false)
 
+/** Zero's recent-sessions expand state per roster key. Lives in a store (not
+ *  component useState) because the roster refresh rebuilds every row —
+ *  component state would lose the expansion on each rebuild, collapsing the
+ *  list the moment the person re-tapped the arrow. */
+export const $zeroRecentOpen = atom<Record<string, boolean>>({})
+
 export function saveSelectedRosterBot(bot: RosterRow) {
   const key = botRosterKey(bot)
   $selectedBot.set(botSelectionKey(bot))

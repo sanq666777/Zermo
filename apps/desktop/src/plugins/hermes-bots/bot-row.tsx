@@ -38,6 +38,7 @@ import {
   $focusedBotOwner,
   $pendingBotOpen,
   $selectedRosterKey,
+  $zeroRecentOpen,
   focusedRosterOwner,
   saveSelectedRosterBot
 } from './bot-state'
@@ -152,7 +153,15 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   // Zero chat only gets longer, so the person can start another or step back
   // into one from the roster. Fetched from the official `session.list`.
   const zeroRow = isZeroBot(bot)
-  const [recentOpen, setRecentOpen] = useState(false)
+  // Expand state lives in a nanostore keyed by bot, not component state: the
+  // roster refresh rebuilds every row, and component-local state would lose
+  // the expansion on each rebuild (Zero's list collapsing the moment the
+  // row remounts). The arrow toggle is the only writer.
+  const zeroRecentOpenAll = useValue($zeroRecentOpen)
+  const recentOpen = zeroRecentOpenAll[botRosterKey(bot)] ?? false
+  const setRecentOpen = (next: boolean) => {
+    $zeroRecentOpen.set({ ...$zeroRecentOpen.get(), [botRosterKey(bot)]: next })
+  }
   const [recentRows, setRecentRows] = useState<BotRecentSessionRow[] | null>(null)
   const rosterKeyForSessions = botRosterKey(bot)
 
@@ -275,8 +284,20 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   // activate a source and resolve the canonical Bot Chat. ⌘/⌃-click opens
   // the Bot Chat as a stacked tab beside the current one (same modifier the
   // Sessions rows honour) instead of replacing whatever main holds.
-  const open = (event?: { ctrlKey?: boolean; metaKey?: boolean }) =>
+  const open = (event?: { ctrlKey?: boolean; metaKey?: boolean }) => {
+    if (zeroRow) {
+      // Zero's row opens its most recent conversation and EXPANDS the recent
+      // list beside it, so the person sees at a glance which session they
+      // landed in — the canonical Bot Chat is not Zero's identity the way it
+      // is for other bots; Zero's chats are a series of recent sessions.
+      setRecentOpen(true)
+      void openBotRecentSession(bot)
+
+      return
+    }
+
     void openRosterBot(bot, { intent: event?.metaKey || event?.ctrlKey ? 'tab' : 'in-place' })
+  }
 
   // DRAG lives on the row button itself: it already takes pointer events, so
   // the click that opens the bot and the drag that files it are one element's
@@ -391,7 +412,7 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
           className="absolute right-0.5 top-2 grid size-6 place-items-center rounded text-(--ui-text-quaternary) hover:bg-(--chrome-action-hover) hover:text-(--ui-text-secondary)"
           onClick={event => {
             event.stopPropagation()
-            setRecentOpen(value => !value)
+            setRecentOpen(!recentOpen)
           }}
           type="button"
         >
@@ -406,24 +427,48 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
           ) : recentRows.length === 0 ? (
             <div className="px-1 py-1 text-xs text-(--ui-text-quaternary)">{b.bot.noRecentSessions}</div>
           ) : (
-            recentRows.map(session => (
+            <>
+              {/* A fixed "+ 新建会话" leads the list: starting another Zero
+                  conversation is the common action, so it never has to be
+                  hunted for below the sessions. */}
               <button
-                className="flex w-full min-w-0 items-center justify-between gap-2 rounded px-1 py-1 text-left text-xs hover:bg-(--chrome-action-hover)"
-                key={session.id}
+                className="flex w-full min-w-0 items-center gap-1 rounded px-1 py-1 text-left text-xs text-(--ui-accent) hover:bg-(--chrome-action-hover)"
                 onClick={() => {
                   setRecentOpen(false)
-                  void openBotSessionById(bot, session.id, { intent: 'in-place', expectHistory: true })
+                  newBotSession(bot)
                 }}
                 type="button"
               >
-                <span className="min-w-0 truncate">{session.title}</span>
-                {session.lastActive ? (
-                  <span className="shrink-0 text-[0.6875rem] text-(--ui-text-quaternary)">
-                    {rowAge(session.lastActive * 1000, t.sidebar.row)}
-                  </span>
-                ) : null}
+                <Codicon className="shrink-0" name="add" />
+                <span className="min-w-0 truncate">{b.bot.newSession}</span>
               </button>
-            ))
+              {recentRows.map(session => {
+                // The session currently on screen is highlighted so the person
+                // sees which conversation the row click landed them in.
+                const viewing = String(host.state.focusedStoredSessionId?.get?.() || '').trim() === session.id
+
+                return (
+                  <button
+                    className={cn(
+                      'flex w-full min-w-0 items-center justify-between gap-2 rounded px-1 py-1 text-left text-xs hover:bg-(--chrome-action-hover)',
+                      viewing && 'bg-(--chrome-action-hover) font-medium'
+                    )}
+                    key={session.id}
+                    onClick={() => {
+                      void openBotSessionById(bot, session.id, { intent: 'in-place', expectHistory: true })
+                    }}
+                    type="button"
+                  >
+                    <span className="min-w-0 truncate">{session.title}</span>
+                    {session.lastActive ? (
+                      <span className="shrink-0 text-[0.6875rem] text-(--ui-text-quaternary)">
+                        {rowAge(session.lastActive * 1000, t.sidebar.row)}
+                      </span>
+                    ) : null}
+                  </button>
+                )
+              })}
+            </>
           )}
         </div>
       ) : null}

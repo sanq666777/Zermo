@@ -57,7 +57,11 @@ function isShowing(sessionId: string): boolean {
 }
 
 /** Re-open the 会话 tab's remembered session. With no memory yet, fall back to
- *  Hermes's newest listed session; with neither, leave the app's own state. */
+ *  Hermes's newest listed session; with neither, leave the app's own state.
+ *
+ *  The remembered session may have been captured while a bot profile was the
+ *  live gateway, so the open must run on the default profile's socket: switch
+ *  the gateway back through the official door when it is not already there. */
 export async function restoreSessionsTabSession(): Promise<void> {
   if (typeof host.openSession !== 'function') {
     return
@@ -70,9 +74,15 @@ export async function restoreSessionsTabSession(): Promise<void> {
     return
   }
 
+  const profile = memory?.profile || 'default'
+
+  if (profile !== 'default' && typeof host.selectProfile === 'function') {
+    host.selectProfile('default')
+  }
+
   try {
     await host.openSession(target, {
-      profile: memory?.profile || 'default',
+      profile,
       awaitHydration: true,
       forceResume: true
     })

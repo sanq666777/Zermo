@@ -752,6 +752,15 @@ export default {
           // returned to Sessions.
           bumpBotOpenGeneration()
           host.setWorkspaceScope?.('sessions')
+          // The gateway was left routed to the bot profile Zero opened; 会话
+          // belongs to the default profile (sidebar, new-session, bottom-left
+          // selector all follow the gateway), so switch back through the
+          // official door before restoring — otherwise the remembered session
+          // opens on the wrong backend's socket.
+          if (typeof host.selectProfile === 'function') {
+            host.selectProfile('default')
+          }
+
           // Return to the conversation 会话 was showing when it was left.
           window.setTimeout(() => void restoreSessionsTabSession(), 0)
         }

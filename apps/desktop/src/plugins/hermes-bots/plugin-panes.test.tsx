@@ -33,6 +33,7 @@ import type * as RoutingModule from './routing'
 const mocks = vi.hoisted(() => ({
   botChatOwnsWorkspace: vi.fn(() => false),
   paneVisibility: vi.fn(),
+  selectProfile: vi.fn(),
   sessionOwnsWorkspace: vi.fn(() => false),
   setWorkspaceScope: vi.fn(),
   undismissPane: vi.fn()
@@ -47,6 +48,7 @@ vi.mock('@hermes/plugin-sdk', async importOriginal => {
       ...original.host,
       onEvent: undefined,
       paneVisibility: mocks.paneVisibility,
+      selectProfile: mocks.selectProfile,
       setWorkspaceScope: mocks.setWorkspaceScope,
       undismissPane: mocks.undismissPane
     }
@@ -320,6 +322,9 @@ describe('returning to Sessions', () => {
 
     expect($pendingBotOpen.get()).toBeNull()
     expect(mocks.setWorkspaceScope).toHaveBeenCalledWith('sessions')
+    // 会话 belongs to the default profile: the gateway Zero left routed to
+    // must switch back before the remembered session can open on it.
+    expect(mocks.selectProfile).toHaveBeenCalledWith('default')
 
     harness.dispose()
   })

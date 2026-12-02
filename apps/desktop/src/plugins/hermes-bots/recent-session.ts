@@ -55,7 +55,7 @@ export async function listBotRecentSessions(
 ): Promise<BotRecentSessionRow[]> {
   const route = botConnectionRoute(bot)
 
-  const res = await requestForBot<{ sessions?: Array<{ id?: string; last_active?: number; title?: string }> }>(
+  const res = await requestForBot<{ sessions?: Array<{ id?: string; last_active?: number; title?: string; source?: string }> }>(
     bot,
     'session.list',
     { profile: backendTargetProfile(route, bot.name), limit: limit + 1 },
@@ -63,6 +63,7 @@ export async function listBotRecentSessions(
   )
 
   return (res?.sessions ?? [])
+    .filter(row => row.source !== 'cron')
     .map(row => ({
       id: String(row.id || '').trim(),
       title: String(row.title || '').trim(),

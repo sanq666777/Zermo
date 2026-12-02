@@ -1383,6 +1383,16 @@ export const host = {
     options?: PluginProfileRequestOptions
   ): Promise<T> => requestPluginProfile<T>(route, method, params, timeoutMs, options),
 
+  /** Switch the active profile through the app's official door: leaves
+   *  "All profiles" browse mode, points new chats at the profile, and swaps
+   *  the live gateway onto its backend (the sidebar and every readout follow
+   *  the gateway). The main pane's workspace follows the profile it was
+   *  opened on. This is what a plugin calls when a surface it owns must hand
+   *  the main pane BACK to a concrete profile after showing a bot's chat —
+   *  e.g. Bot Mode's 会话 tab returning from Zero, where the gateway was left
+   *  routed to the bot profile. */
+  selectProfile: (name: string): void => selectProfile(name),
+
   /** Pin a route's gateway socket open across repeated `requestProfile`
    *  calls (#93594: the bot-relay drain loop was dialing and tearing down a
    *  fresh WebSocket per registered connection per tick). Returns a once-only

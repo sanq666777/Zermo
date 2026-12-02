@@ -17,11 +17,19 @@ function Controls() {
   return null
 }
 
-function Fixture({ personality, seed = 0 }: { personality?: string; seed?: number }) {
+function Fixture({
+  personality,
+  seed = 0,
+  wordmark
+}: {
+  personality?: string
+  seed?: number
+  wordmark?: string
+}) {
   return (
     <I18nProvider configClient={null} initialLocale="en">
       <Controls />
-      <Intro personality={personality} seed={seed} />
+      <Intro personality={personality} seed={seed} wordmark={wordmark} />
     </I18nProvider>
   )
 }
@@ -88,4 +96,20 @@ it('localizes the custom-personality fallback without translating its user-suppl
     expect(body).not.toBe(english)
     expect(body).toContain('My Custom Voice')
   }
+})
+
+it('shows the default HERMES AGENT wordmark for the default profile', () => {
+  vi.spyOn(Math, 'random').mockReturnValue(0)
+  const { container } = render(<Fixture />)
+  // The wordmark renders its text twice (the fit-text twin is the width
+  // reference), so read the visible span, not the whole element.
+  expect(container.querySelector('[data-slot="aui_intro"] .wordmark > span > span')?.textContent).toBe(
+    'HERMES AGENT'
+  )
+})
+
+it('shows the bot name as the wordmark for a non-default profile', () => {
+  vi.spyOn(Math, 'random').mockReturnValue(0)
+  const { container } = render(<Fixture wordmark="Zero" />)
+  expect(container.querySelector('[data-slot="aui_intro"] .wordmark > span > span')?.textContent).toBe('Zero')
 })
