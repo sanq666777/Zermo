@@ -341,3 +341,28 @@ async function shutdown() {
 }
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)
+
+// Parent-process watchdog. The plugin starts this node as its child, so the
+// gateway process is our parent. The official `gateway stop` path can exit the
+// gateway without running the plugin's atexit cleanup, leaving this node
+// holding the port and files forever. Poll the parent every 10s and shut
+// down when it is gone — the next gateway start respawns us via the health
+// check. Set HERMES_DIST_WATCH_PARENT=0 to opt out (standalone runs).
+const PARENT_PID = Number(process.env.HERMES_DIST_WATCH_PARENT) === 0 ? null : process.ppid
+if (PARENT_PID) {
+  log('watching parent pid', PARENT_PID)
+  const timer = setInterval(() => {
+    try {
+      process.kill(PARENT_PID, 0)
+    } catch (err) {
+      // ESRCH/ENOENT = no such process (parent gone); EPERM = exists but not
+      // ours, keep watching.
+      if (err && (err.code === 'ESRCH' || err.code === 'ENOENT')) {
+        log('parent gone, shutting down')
+        clearInterval(timer)
+        shutdown()
+      }
+    }
+  }, 10000)
+  timer.unref()
+}
