@@ -24,9 +24,6 @@ export const zhNotices = {
     mcpReloadUnavailable: servers => `未能连接：${servers}`,
     compactedTurnUnavailable: '这条消息在压缩对话时已被概括，无法再恢复或编辑。',
     staleTurnUnavailable: '这条消息已不在此对话的历史记录中。',
-    failedTurnNotProcessed: '你的请求没有被处理。如果仍想让我执行，请重新发送。',
-    failedTurnPartial: '这一轮没有完成。部分操作可能已经执行，重新发送前请先确认效果。',
-    failedTurnAutomationInterrupted: '一次自动投递被中断，没有再次执行。部分操作可能已经执行，请确认效果。',
     sessionCommands: zhSessionCommands,
     desktopCommands: zhDesktopCommands
   },

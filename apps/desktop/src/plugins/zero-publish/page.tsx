@@ -604,7 +604,7 @@ export function ZeroPublishPage() {
             <div className="text-xs leading-relaxed text-muted-foreground">
               {state === 'checking'
                 ? '账号、上传和平台登录都由应用自带的发布服务处理。'
-                : '它是随爱马仕一起启动的后台服务。重启一次爱马仕，或点下面的重新连接。'}
+                : '它是随 Hermes 一起启动的后台服务。重启一次 Hermes，或点下面的重新连接。'}
             </div>
             {state === 'down' && (
               <button
@@ -1050,7 +1050,7 @@ export function ZeroPublishPage() {
                     添加账号
                   </button>
                   <span className="text-[0.625rem] leading-relaxed text-(--ui-text-tertiary)">
-                    直接添加，登录后自动用平台账号的名字和头像；账号和登录状态都留在爱马仕里。
+                    直接添加，登录后自动用平台账号的名字和头像；账号和登录状态都留在 Hermes 里。
                   </span>
                 </div>
               </div>

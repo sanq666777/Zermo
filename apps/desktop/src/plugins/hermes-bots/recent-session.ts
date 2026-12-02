@@ -18,7 +18,13 @@ import { haptic, host } from '@hermes/plugin-sdk'
 import { saveSelectedRosterBot } from './bot-state'
 import { notifyBotOpenFailure, prepareBotSource, resolveExpectHistory } from './canonical-chat'
 import { openRosterBot, waitForGatewayReady } from './roster-actions'
-import { botConnectionRoute, botWorkspaceOwnerKey, setBotsWorkspaceOwner } from './routing'
+import {
+  backendTargetProfile,
+  botConnectionRoute,
+  botWorkspaceOwnerKey,
+  requestForBot,
+  setBotsWorkspaceOwner
+} from './routing'
 import type { RosterRow } from './types'
 
 /** The listed session the menu item would open, or null when the profile has
@@ -28,6 +34,42 @@ export function botRecentSession(bot: null | RosterRow | undefined): null | { id
   const id = String(last?.id || '').trim()
 
   return id ? { id, title: String(last?.title || '').trim() } : null
+}
+
+/** How many ordinary sessions a bot row's expanded list shows. */
+export const RECENT_SESSION_LIMIT = 5
+
+export interface BotRecentSessionRow {
+  id: string
+  /** Unix seconds, not milliseconds. */
+  lastActive?: number
+  title: string
+}
+
+/** The bot's listed sessions, newest first — the official `session.list` rows
+ *  the app's own sidebar shows. Hidden rows (the canonical Bot Chat) are not
+ *  listed, so this is exactly the bot's ordinary conversations. */
+export async function listBotRecentSessions(
+  bot: RosterRow,
+  limit = RECENT_SESSION_LIMIT
+): Promise<BotRecentSessionRow[]> {
+  const route = botConnectionRoute(bot)
+
+  const res = await requestForBot<{ sessions?: Array<{ id?: string; last_active?: number; title?: string }> }>(
+    bot,
+    'session.list',
+    { profile: backendTargetProfile(route, bot.name), limit: limit + 1 },
+    { spawnPriority: 'foreground' }
+  )
+
+  return (res?.sessions ?? [])
+    .map(row => ({
+      id: String(row.id || '').trim(),
+      title: String(row.title || '').trim(),
+      lastActive: row.last_active
+    }))
+    .filter(row => row.id && row.title)
+    .slice(0, limit)
 }
 
 /** Open the bot's most recent listed session as a tab in its workspace.

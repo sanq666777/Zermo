@@ -135,7 +135,7 @@ function reconcileRosterSelection(roster: RosterRow[], sources: GatewaySource[],
   if (key) {
     const current = selectedRosterBot(roster, key)
 
-    // The backend's own default profile (爱马仕, the 会话 tab) is not a roster
+    // The backend's own default profile (Hermes, the 会话 tab) is not a roster
     // member — a persisted selection on it re-seats onto the roster (Zero).
     if (current && !isBackendDefaultRow(current)) {
       return

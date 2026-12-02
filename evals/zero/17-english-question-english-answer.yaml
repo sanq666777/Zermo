@@ -1,0 +1,8 @@
+id: english-question-english-answer
+kind: should
+turns:
+  - 'Hey, quick one — why is the sky blue? Keep it short.'
+checks:
+  - reply_ascii_ratio_min: 0.5
+holdout: false
+judge: ''

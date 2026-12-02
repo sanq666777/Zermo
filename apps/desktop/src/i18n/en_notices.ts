@@ -29,11 +29,6 @@ export const enNotices = {
     compactedTurnUnavailable:
       "That message was summarized when the chat was compressed, so it can't be restored or edited anymore.",
     staleTurnUnavailable: "That message is no longer in this chat's history.",
-    failedTurnNotProcessed: 'Your request was not processed. Send it again if you still want me to carry it out.',
-    failedTurnPartial:
-      'This turn did not complete. Some actions may already have run; verify their effects before resending.',
-    failedTurnAutomationInterrupted:
-      'An automated delivery was interrupted and was not run again. Some actions may already have run; verify their effects.',
     sessionCommands: enSessionCommands,
     desktopCommands: enDesktopCommands
   },

@@ -13,12 +13,10 @@ import { act, cleanup, render, renderHook } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-// Switching profiles has exactly one door at a time: the rail at the sidebar
-// foot, or the statusbar picker beside the gateway switcher when the user hides
-// the rail. The Webapp (browser-hosted Desktop) always draws the rail as its
-// dropdown, never the squares; native Desktop keeps the squares until the
-// dropdown threshold. The host is fixed per page load, so each case loads a
-// fresh module graph after declaring its host.
+// The sessions sidebar no longer draws a profile rail: bots are entered
+// through the ZERO tab, and 会话 is Hermes's workspace. The statusbar picker
+// beside the gateway switcher is the only profile door, on every host, and the
+// old rail pref can no longer take it away.
 
 type SurfaceWindow = Window & { __HERMES_UI_SURFACE__?: string }
 
@@ -109,9 +107,9 @@ function renderDoors({ $layoutTree, ChatSidebar, group, SidebarProvider, useStat
 }
 
 describe.each([
-  { host: 'Webapp', webapp: true, dropdown: true },
-  { host: 'native Desktop', webapp: false, dropdown: false }
-])('$host', ({ dropdown, webapp }) => {
+  { host: 'Webapp', webapp: true },
+  { host: 'native Desktop', webapp: false }
+])('$host', ({ webapp }) => {
   let host: HostModules
 
   beforeAll(async () => {
@@ -123,13 +121,13 @@ describe.each([
     vi.resetModules()
   })
 
-  it('keeps exactly one profile door, the Webapp as a dropdown', () => {
+  it('keeps exactly one profile door: the statusbar picker', () => {
     const doors = renderDoors(host)
 
-    // The rail stays at the sidebar foot whether or not the statusbar is shown.
-    expect(doors()).toEqual({ dropdown, picker: false, rail: true })
+    // No rail and no in-sidebar dropdown, on either host.
+    expect(doors()).toEqual({ dropdown: false, picker: true, rail: false })
 
-    // Hiding the rail hands the door to the statusbar picker on either host.
+    // The retired rail pref cannot take the only door away.
     act(() => host.prefs.toggleProfileRailVisible())
     expect(doors()).toEqual({ dropdown: false, picker: true, rail: false })
   })

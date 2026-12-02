@@ -154,6 +154,11 @@ export type BotsMessages = {
      *  the tabs already open, so a closed Bot Chat needs an explicit ask. */
     openBotChat: string
     openBotChatInNewTab: string
+    /** Zero's row: start another ordinary session, and the row's expanded list
+     *  of recent sessions (plus its empty state). */
+    newSession: string
+    recentSessions: string
+    noRecentSessions: string
     /** Screen-reader label for the row spinner while a cold bot chat opens. */
     openingChat: string
     /** Row context menu: pin/hide toggles, their toasts, and the groups entry. */

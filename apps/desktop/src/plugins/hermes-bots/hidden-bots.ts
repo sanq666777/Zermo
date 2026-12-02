@@ -16,11 +16,11 @@ import { botRosterMeta } from './routing'
 import type { BotMeta, RosterRow } from './types'
 
 // ── Zero is the roster's default-opened bot ──────────────────────────────────
-// This install ships two profiles: `default` (爱马仕, the backend's own
+// This install ships two profiles: `default` (Hermes, the backend's own
 // primary profile behind the 会话 tab) and `zero`. The owner's roster is
 // one bot, Zero, so Zero leads the roster, pins the top, and is what a fresh
 // launch seats as the selection. The `default` profile itself stays — it is
-// still the 爱马仕 that owns the 会话 tab — but it no longer takes a roster row.
+// still the Hermes that owns the 会话 tab — but it no longer takes a roster row.
 //
 // Pinned and hidden are separate knobs, so the two policies below are the
 // roster-display surface for that one owner preference: Zero pinned, and the
@@ -47,7 +47,7 @@ export function isBotPinned(bot: RosterRow, metaByName: BotMetaSnapshot) {
   return Boolean(botRosterMeta(bot, metaByName)?.pinned)
 }
 
-/** The backend's own `default` profile — 爱马仕 behind the 会话 tab — is not a
+/** The backend's own `default` profile — Hermes behind the 会话 tab — is not a
  *  roster member and never a roster selection. Zero, the local `zero` profile,
  *  is. */
 export function isBackendDefaultRow(bot: RosterRow): boolean {
@@ -83,7 +83,7 @@ export function isPinnedMeta(bot: RosterRow, meta: BotMeta | null | undefined): 
 }
 
 /** Does the row take a roster row? Zero always does; the backend's own
- *  default profile (爱马仕 behind the 会话 tab) does not. An explicit Hide Bot
+ *  default profile (Hermes behind the 会话 tab) does not. An explicit Hide Bot
  *  from the person always hides the row. */
 export function isBotHiddenByDefault(bot: RosterRow, metaByName: BotMetaSnapshot): boolean {
   return isHiddenMeta(bot, botRosterMeta(bot, metaByName))

@@ -4,7 +4,6 @@ import { formatRefValue } from '@/components/assistant-ui/directive-text'
 import { splitLeadingAttachmentRefs } from '@/components/assistant-ui/reference-kinds'
 import { extractImageRefs } from '@/lib/embedded-images'
 import { parseErrorSurface } from '@/lib/error-surface'
-import { localizeFailedTurnNotice } from '@/lib/failed-turn-copy'
 import { dedupeGeneratedImageEchoesInParts } from '@/lib/generated-images'
 import { isTodoToolName } from '@/lib/todos'
 import type { MessageReaction, SessionMessage } from '@/types/hermes'
@@ -652,12 +651,7 @@ export function toChatMessages(messages: SessionMessage[]): ChatMessage[] {
       parts.push(reasoningPart(reasoning, message.timestamp))
     }
 
-    const replyText = message.display_content !== undefined ? displayContent : displayContent || codexText?.reply
-
-    // The backend's failed-turn notice is stored in English; show it in the
-    // person's language without touching the stored row.
-    const reply =
-      message.display_kind === 'failed_turn' && replyText ? localizeFailedTurnNotice(replyText) : replyText
+    const reply = message.display_content !== undefined ? displayContent : displayContent || codexText?.reply
 
     // Some providers also persist the joined commentary as canonical content.
     // Keep that authoritative copy once, without treating unrelated final text

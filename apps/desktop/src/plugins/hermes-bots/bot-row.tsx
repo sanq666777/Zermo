@@ -21,7 +21,6 @@ import {
   GlyphSpinner,
   haptic,
   host,
-  localizeFailedTurnNotice,
   queryClient,
   RowButton,
   SessionStatusDot,
@@ -30,6 +29,7 @@ import {
   useI18n,
   useValue
 } from '@hermes/plugin-sdk'
+import { useEffect, useState } from 'react'
 
 import { avatarColor, botAppearance, BotFace } from './avatar'
 import { isBackfilledFacePng } from './avatar-image'
@@ -73,7 +73,13 @@ import {
 import { useBots } from './i18n'
 import { displayName, stripPreviewMarkdown } from './labels'
 import { duplicateBot } from './profile-ops'
-import { botRecentSession, openBotRecentSession } from './recent-session'
+import {
+  botRecentSession,
+  type BotRecentSessionRow,
+  listBotRecentSessions,
+  openBotRecentSession,
+  openBotSessionById
+} from './recent-session'
 import { openRosterBot } from './roster-actions'
 import { botRosterMeta, botWorkspaceOwnerKey, setBotsWorkspaceOwner } from './routing'
 import { rowAge } from './row-age'
@@ -141,10 +147,44 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   // can highlight a remote row, which has no focusable local chat.
   const isActive = botRowOwnsWorkspace(bot, activeGroup, botChatFocused, focusedOwner, selectedRosterKey)
 
+  // Zero's row expands into its recent sessions (up to five): a long-running
+  // Zero chat only gets longer, so the person can start another or step back
+  // into one from the roster. Fetched from the official `session.list`.
+  const zeroRow = isZeroBot(bot)
+  const [recentOpen, setRecentOpen] = useState(false)
+  const [recentRows, setRecentRows] = useState<BotRecentSessionRow[] | null>(null)
+  const rosterKeyForSessions = botRosterKey(bot)
+
+  useEffect(() => {
+    if (!recentOpen || !zeroRow) {
+      return
+    }
+
+    let cancelled = false
+    setRecentRows(null)
+
+    void listBotRecentSessions(bot)
+      .then(rows => {
+        if (!cancelled) {
+          setRecentRows(rows)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRecentRows([])
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- roster rows are rebuilt per fetch; the key names the same bot
+  }, [recentOpen, zeroRow, rosterKeyForSessions])
+
   const { shape, color, image } = botAppearance(bot.name, meta)
   // The zero profile is Zero: it shows Zero's own avatar until the person
   // gives that row a custom look (shape/color/image tracked by meta.custom).
-  // The default profile is 爱马仕 and keeps the official Hermes look.
+  // The default profile is Hermes and keeps the official Hermes look.
   // Local profile rows on the active gateway also carry sourceScoped; that
   // flag only tells a remote duplicate apart from this device's row.
   const zeroFace = bot.name === 'zero' && !bot.remoteSource && !meta?.custom
@@ -195,11 +235,8 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   const { fromBot } = previewKind(previewSession?.preview, $lastRoster.get(), bot.connectionId)
 
   // DM previews read like DMs: strip the delivery prefix, keep the message.
-  // A failed-turn notice previews in the person's language like the chat does.
   const displayPreview = stripPreviewMarkdown(
-    fromBot
-      ? (previewSession?.preview || '').replace(A2A_PREFIX_RE, '').trim() || '…'
-      : localizeFailedTurnNotice(previewSession?.preview || '', { allowTruncated: true })
+    fromBot ? (previewSession?.preview || '').replace(A2A_PREFIX_RE, '').trim() || '…' : previewSession?.preview || ''
   )
 
   const handle = botHandle(bot.name, bot)
@@ -250,7 +287,8 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   const currentSectionId = botSectionId(bot, allMeta)
 
   const row = (
-    <RowButton
+    <div className="relative min-w-0">
+      <RowButton
       aria-busy={isOpening || undefined}
       aria-label={rowTooltip}
       className={cn(
@@ -259,7 +297,8 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
         isActive && 'bg-(--ui-row-active-background)',
         // The row being dragged fades in place; the browser's drag image is
         // the row itself, so the ghost under the pointer is the full row.
-        dragging && 'opacity-40'
+        dragging && 'opacity-40',
+        zeroRow && 'pr-7'
       )}
       data-roster-key={rosterKey}
       draggable
@@ -343,13 +382,64 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
           </div>
         ) : null}
       </div>
-    </RowButton>
+      </RowButton>
+      {zeroRow ? (
+        <button
+          aria-expanded={recentOpen}
+          aria-label={b.bot.recentSessions}
+          className="absolute right-0.5 top-2 grid size-6 place-items-center rounded text-(--ui-text-quaternary) hover:bg-(--chrome-action-hover) hover:text-(--ui-text-secondary)"
+          onClick={event => {
+            event.stopPropagation()
+            setRecentOpen(value => !value)
+          }}
+          type="button"
+        >
+          <Codicon name={recentOpen ? 'chevron-down' : 'chevron-right'} />
+        </button>
+      ) : null}
+      {zeroRow && recentOpen ? (
+        <div className="mb-1 ml-4 border-l border-(--ui-border) pl-2">
+          <div className="px-1 py-0.5 text-[0.6875rem] text-(--ui-text-quaternary)">{b.bot.recentSessions}</div>
+          {recentRows === null ? (
+            <div className="px-1 py-1 text-xs text-(--ui-text-quaternary)">…</div>
+          ) : recentRows.length === 0 ? (
+            <div className="px-1 py-1 text-xs text-(--ui-text-quaternary)">{b.bot.noRecentSessions}</div>
+          ) : (
+            recentRows.map(session => (
+              <button
+                className="flex w-full min-w-0 items-center justify-between gap-2 rounded px-1 py-1 text-left text-xs hover:bg-(--chrome-action-hover)"
+                key={session.id}
+                onClick={() => {
+                  setRecentOpen(false)
+                  void openBotSessionById(bot, session.id, { intent: 'in-place', expectHistory: true })
+                }}
+                type="button"
+              >
+                <span className="min-w-0 truncate">{session.title}</span>
+                {session.lastActive ? (
+                  <span className="shrink-0 text-[0.6875rem] text-(--ui-text-quaternary)">
+                    {rowAge(session.lastActive * 1000, t.sidebar.row)}
+                  </span>
+                ) : null}
+              </button>
+            ))
+          )}
+        </div>
+      ) : null}
+    </div>
   )
 
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
       <ContextMenuContent>
+        {zeroRow ? (
+          <>
+            <ContextMenuItem onSelect={() => newBotChat(bot)}>{b.bot.newSession}</ContextMenuItem>
+            <ContextMenuItem onSelect={() => setRecentOpen(true)}>{b.bot.recentSessions}</ContextMenuItem>
+            <ContextMenuSeparator />
+          </>
+        ) : null}
         <ContextMenuItem onSelect={() => void openRosterBot(bot)}>{b.bot.openBotChat}</ContextMenuItem>
         <ContextMenuItem onSelect={() => void openRosterBot(bot, { intent: 'tab' })}>{b.bot.openBotChatInNewTab}</ContextMenuItem>
         <ContextMenuItem onSelect={() => openBotScreen(bot, meta)}>{b.screen.menu}</ContextMenuItem>

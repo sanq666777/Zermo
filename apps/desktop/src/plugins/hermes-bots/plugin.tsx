@@ -173,7 +173,7 @@ function waitForZeroRosterRow(timeoutMs = 20_000): Promise<null | RosterRow> {
 
 /** Cold start can restore the ZERO tab as the active workspace while the
  *  center still shows whatever session was focused last (usually 会话's
- *  爱马仕 chat). The visible tab is the person's ask for Zero, so once the
+ *  Hermes chat). The visible tab is the person's ask for Zero, so once the
  *  gateway and roster can answer, bring Zero's own chat forward. A bot the
  *  person already opened wins — this never pulls them off it. */
 async function restoreZeroTabAfterStartup(): Promise<void> {
@@ -278,7 +278,7 @@ export default {
             connectionId: String(host.state.connectionId?.get?.() || host.activeConnectionId?.() || 'local')
           }
 
-          // 后端自己的 default（爱马仕，会话页那个）不是名册成员，不进 @ 列表。
+          // 后端自己的 default（Hermes，会话页那个）不是名册成员，不进 @ 列表。
           const offered = profiles.filter(
             profile =>
               profile?.name &&

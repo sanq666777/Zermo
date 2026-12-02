@@ -1817,9 +1817,6 @@ export { CHAT_EMPTY_AREA, type ChatEmptyContribution, type ChatEmptyProps } from
  *  selection copy where an insecure origin has no Clipboard API. Never call
  *  `navigator.clipboard.writeText` directly. */
 export { writeClipboardText } from '@/lib/clipboard'
-/** The display copy for a stored failed-turn notice (the backend stores the
- *  notice in English). Roster previews pass `{ allowTruncated: true }`. */
-export { localizeFailedTurnNotice } from '@/lib/failed-turn-copy'
 /** THE confirm flow for guarded model switches — when a gateway model-switch
  *  RPC answers `confirm_required` (data-policy / expensive-model guard),
  *  route it through this shared applier instead of forking a per-surface

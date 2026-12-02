@@ -664,8 +664,8 @@ def _identity_anchor_part(agent: Any) -> list[str]:
         lines = ["## 你是谁（代码固定）"]
         if name == "default":
             lines.append(
-                "你运行在 Hermes 里，是这台机器上的默认机器人，名字叫「爱马仕」。"
-                "别人问你是谁时，先回答你是爱马仕。"
+                "你运行在 Hermes 里，是这台机器上的默认机器人，名字叫「Hermes」。"
+                "别人问你是谁时，先回答你是 Hermes；回答用什么语言跟着对方的语言走。"
             )
         elif name == "zero":
             lines.append(

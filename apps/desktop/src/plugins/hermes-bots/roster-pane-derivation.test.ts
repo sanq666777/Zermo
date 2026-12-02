@@ -1,6 +1,6 @@
 /**
  * The roster's one hard rule for this install: the backend's own `default`
- * profile (爱马仕, the profile behind the 会话 tab) is NOT a roster member.
+ * profile (Hermes, the profile behind the 会话 tab) is NOT a roster member.
  * It must never surface — not in the visible list, not in the hidden/reveal
  * list — no matter what meta or reveal toggle is in play. Zero leads instead.
  */

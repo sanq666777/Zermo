@@ -47,11 +47,10 @@ import { $backendTransitions, backendTransitionLabel, transitionProfileKey } fro
 import { copyFilePath, revealFile, shouldOfferLocalReveal } from '@/store/file-actions'
 import { $freeTierStatus, FREE_TIER_MODEL } from '@/store/free-tier'
 import { openFreeTierSignIn } from '@/store/free-tier-sign-in'
-import { $onboardingSurfaces } from '@/store/onboarding-presence'
 import { $gateway } from '@/store/gateway'
 import { revealFileInTree } from '@/store/layout'
+import { $onboardingSurfaces } from '@/store/onboarding-presence'
 import { $activeGatewayProfile } from '@/store/profile'
-import { $profileRailVisible } from '@/store/profile-rail-prefs'
 import { $projectTree, projectNameForCwd } from '@/store/projects'
 import {
   $activeSessionId,
@@ -128,7 +127,6 @@ export function useStatusbarItems({
   // minimized zone, which lit the button for a pane the user couldn't see.
   const terminalShowing = useStore($paneVisible('terminal'))
   const sessionsShowing = useStore($paneVisible('sessions'))
-  const profileRailVisible = useStore($profileRailVisible)
   const botsShowing = useStore($paneVisible('hermes-bots:pane'))
   const primaryBusy = useStore($busy)
   // Draft / primary composer atom — used only while the focused surface is the
@@ -452,9 +450,9 @@ export function useStatusbarItems({
         render: () => <StatusbarGatewaySwitcher />
       },
       {
-        // The rail's stand-in: the profile picker moves down here while the
-        // colored strip is hidden, so switching profiles always has a door.
-        hidden: !sessionsShowing || profileRailVisible,
+        // The sessions sidebar no longer draws a profile rail: this picker is
+        // the only profile door, so it always shows beside the gateway switcher.
+        hidden: !sessionsShowing,
         id: 'profile-switcher',
         lockedVisible: true,
         render: () => <ProfileSwitcher compact />
@@ -614,7 +612,6 @@ export function useStatusbarItems({
       inferenceReady,
       inferenceStatus?.reason,
       openAgents,
-      profileRailVisible,
       projectName,
       sessionsShowing,
       subagentsFailed,

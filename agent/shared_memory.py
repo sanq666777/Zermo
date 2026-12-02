@@ -55,8 +55,6 @@ DEFAULT_USER = """# 主人画像（共享正本）
 ## 基本信息
 
 - 称呼：主人
-- 语言：简体中文
-- 时区：GMT+8
 
 ## 偏好与习惯
 
@@ -84,7 +82,7 @@ DEFAULT_REFERENCE = """# 用户画像参考
 
 ## 一份好画像包含什么
 
-- 称呼、语言、时区、沟通习惯
+- 称呼、沟通习惯
 - 正在做的项目、工作区、不能碰的东西
 - 稳定的偏好和反感
 - 明确说过的规矩（发布前确认、只读目录等）
@@ -103,7 +101,6 @@ DEFAULT_REFERENCE = """# 用户画像参考
 ```markdown
 ## 基本信息
 - 称呼：
-- 语言 / 时区：
 
 ## 工作与项目
 -
@@ -224,23 +221,23 @@ def _clean_memory_entry(text: str) -> str:
 
 
 def shared_actor_label(home: str | Path | None = None) -> str:
-    """Name this bot writes alongside its observations: default is 爱马仕, zero is Zero."""
+    """Name this bot writes alongside its observations: default is Hermes, zero is Zero."""
     try:
         name = (profile_name_for_home(Path(home)) if home is not None
                 else profile_name_for_home(get_hermes_home()))
     except Exception:
         name = None
     if not name or name == "default":
-        return "爱马仕"
+        return "Hermes"
     return "Zero" if name == "zero" else name
 
 
 def same_shared_actor(left: str, right: str) -> bool:
-    """``default`` and ``爱马仕`` name the same bot (older lines used either)."""
+    """``default`` and ``Hermes`` name the same bot (older lines used 爱马仕)."""
     left, right = (left or "").strip(), (right or "").strip()
     if not left or not right:
         return False
-    norm = lambda value: "爱马仕" if value in {"爱马仕", "default"} else value
+    norm = lambda value: "Hermes" if value in {"Hermes", "爱马仕", "default"} else value
     return norm(left) == norm(right)
 
 
@@ -554,7 +551,7 @@ class SharedMemory:
                 if not _profile_identity(directory):
                     continue
                 rows.append(self._roster_row(directory.name, directory))
-        # Zero 是名册的主机器人，排第一；后端自己的 default（爱马仕，会话页那个）
+        # Zero 是名册的主机器人，排第一；后端自己的 default（Hermes，会话页那个）
         # 不是名册成员，不占一行。它仍然是可用的 profile。
         rows.sort(key=lambda row: (row["id"] != "zero", row["id"].lower()))
         return rows
@@ -768,7 +765,7 @@ def shared_protected_reason(filepath: str | Path, *, root: str | Path | None = N
                         and _norm(profile) != _norm(actor_home)
                         and _under(filepath, profile / "memories")):
                     return f"另一个机器人的记忆（{profile.name}）"
-        # The home root's memories belong to the default bot (爱马仕); only a
+        # The home root's memories belong to the default bot (Hermes); only a
         # named profile (zero) writing there is crossing a boundary.
         if actor != "default":
             for name in ("USER.md", "MEMORY.md"):

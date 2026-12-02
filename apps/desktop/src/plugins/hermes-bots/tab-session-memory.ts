@@ -1,6 +1,6 @@
 /**
  * Per-tab session memory for the two top-level tabs: 会话 (the ordinary
- * sessions workspace, 爱马仕's chats) and ZERO (the bots sidebar).
+ * sessions workspace, Hermes's chats) and ZERO (the bots sidebar).
  *
  * Switching to ZERO used to leave the 会话 workspace sitting on Zero's chat,
  * and coming back to 会话 never returned to the conversation the person was
@@ -57,7 +57,7 @@ function isShowing(sessionId: string): boolean {
 }
 
 /** Re-open the 会话 tab's remembered session. With no memory yet, fall back to
- *  爱马仕's newest listed session; with neither, leave the app's own state. */
+ *  Hermes's newest listed session; with neither, leave the app's own state. */
 export async function restoreSessionsTabSession(): Promise<void> {
   if (typeof host.openSession !== 'function') {
     return

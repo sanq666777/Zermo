@@ -266,7 +266,7 @@ describe('@-mention completions', () => {
       ]
     })
 
-    // 爱马仕（本地 default，会话页那个）不是名册成员，不作为 @ 目标。
+    // Hermes（本地 default，会话页那个）不是名册成员，不作为 @ 目标。
     expect(provide('').map(item => item.insert)).toEqual(['@writer-homelab'])
     expect(provide('wri').map(item => item.insert)).toEqual(['@writer-homelab'])
   })
@@ -274,7 +274,7 @@ describe('@-mention completions', () => {
   it('filters self by the FOCUSED chat owner, not the gateway socket profile', async () => {
     // The socket stays on `default` while the user is inside another bot's
     // chat; the bot in front of you must not be offered as a handoff target.
-    // The local `default` (爱马仕, the 会话 tab) is not a roster bot either.
+    // The local `default` (Hermes, the 会话 tab) is not a roster bot either.
     const { provide } = await contributions({
       focused: 'renametest',
       profiles: [{ display_name: 'Lucy', name: 'default' }, { name: 'renametest' }, { name: 'ops' }]
@@ -345,7 +345,7 @@ describe('@-mention completions', () => {
       const inserts = provide('').map(item => item.insert)
 
       // Both remote defaults tag as "CoS Bot" — the bare slug names neither, so
-      // the picker pins each to its connection. The local default (爱马仕) is
+      // the picker pins each to its connection. The local default (Hermes) is
       // not a roster bot, so it is not offered as a target.
       expect(inserts).toEqual(expect.arrayContaining(['@cos-bot@vps', '@cos-bot@wsl']))
       expect(inserts).not.toContain('@cos-bot')

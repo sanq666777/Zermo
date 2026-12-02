@@ -5,7 +5,6 @@ import { toggleTargetZoneTabStrip } from '@/components/pane-shell/tree/store'
 import { type MenuKit, renderActionItem } from '@/components/ui/actions-menu'
 import { type Translations, useI18n } from '@/i18n'
 import { openCommandPalette } from '@/store/command-palette'
-import { toggleProfileRailVisible } from '@/store/profile-rail-prefs'
 import { toggleStatusbarVisible } from '@/store/statusbar-prefs'
 import { canOpenNewWindow, openNewWindow } from '@/store/windows'
 
@@ -60,12 +59,6 @@ function shellSections(
         key: 'shell-statusbar',
         label: t.keybinds.actions['view.toggleStatusbar'],
         onSelect: toggleStatusbarVisible
-      }),
-      renderActionItem(kit, {
-        icon: 'organization',
-        key: 'shell-profile-rail',
-        label: t.keybinds.actions['view.toggleProfileRail'],
-        onSelect: toggleProfileRailVisible
       }),
       // The pointer-only way back to a hidden tab strip: right-clicking the
       // shell reaches this menu from anywhere, including a zone that has no
