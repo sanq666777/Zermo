@@ -49,6 +49,7 @@ import {
   cachedUnionRoster,
   claimDefaultHandles,
   isActiveRosterBot,
+  isDefaultBot,
   migrateBotMeta,
   primeRoster,
   resolveRosterMentions
@@ -186,7 +187,14 @@ export default {
             connectionId: String(host.state.connectionId?.get?.() || host.activeConnectionId?.() || 'local')
           }
 
-          const offered = profiles.filter(profile => profile?.name && !isActiveRosterBot(profile, live))
+          // 后端自己的 default（爱马仕，会话页那个）不是名册成员，不进 @ 列表。
+          const offered = profiles.filter(
+            profile =>
+              profile?.name &&
+              !isActiveRosterBot(profile, live) &&
+              !(isDefaultBot(profile) && !profile.remoteSource)
+          )
+
           // Two rows tagging alike (two remote defaults both titled "CoS Bot")
           // cannot share a bare tag — it would resolve to neither. Pin the
           // ambiguous ones to their connection (#103731).

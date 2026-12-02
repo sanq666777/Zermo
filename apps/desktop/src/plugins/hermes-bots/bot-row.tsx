@@ -60,7 +60,14 @@ import { $groupChats, $groupChatWorkspace } from './group-chat'
 import { botGroups, groupLastActivity } from './group-membership'
 import { toggleGroupChatPinned } from './group-pin'
 import { $activeGroupMemberKeys } from './group-presence'
-import { fallbackSelectionAfterHide, isBotHidden, isBotPinned } from './hidden-bots'
+import {
+  fallbackSelectionAfterHide,
+  isBotHidden,
+  isBotHiddenByDefault,
+  isBotPinnedByDefault,
+  isHiddenMeta,
+  isPinnedMeta
+} from './hidden-bots'
 import { useBots } from './i18n'
 import { displayName, stripPreviewMarkdown } from './labels'
 import { duplicateBot } from './profile-ops'
@@ -114,8 +121,8 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   const activeGroup = useValue($groupChatWorkspace)
   const allMeta = useValue($botMeta)
   const meta = botRosterMeta(bot, allMeta)
-  const hidden = isBotHidden(bot, allMeta)
-  const pinned = isBotPinned(bot, allMeta)
+  const hidden = isBotHiddenByDefault(bot, allMeta)
+  const pinned = isBotPinnedByDefault(bot, allMeta)
   const sourceStatus = botSourceStatus(bot)
   const groups = botGroups(meta)
   const last = bot.last_session
@@ -365,7 +372,10 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
           onSelect={() => {
             void ensureBotMetadata(bot)
               .then(current => {
-                const pinned = Boolean(current.pinned)
+                // The EFFECTIVE pin, not the persisted flag: Zero pins by
+                // built-in policy and carries no persisted value, so reading
+                // the raw flag would toggle the opposite way.
+                const pinned = isPinnedMeta(bot, current)
                 void saveBotMeta(bot, {
                   pinned: !pinned
                 })
@@ -381,11 +391,16 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
         >
           {pinned ? b.bot.unpin : b.bot.pinToTop}
         </ContextMenuItem>
+        {/* A row the BUILT-IN policy hides (the backend's own default profile)
+            cannot be un-hidden by a meta flag — the policy would hide it again
+            on the next paint. Leave the toggle off for those; every row the
+            person chose to hide keeps a working Unhide. */}
         <ContextMenuItem
+          disabled={hidden && !isBotHidden(bot, allMeta)}
           onSelect={() => {
             void ensureBotMetadata(bot)
               .then(current => {
-                const hidden = Boolean(current.hidden)
+                const hidden = isHiddenMeta(bot, current)
                 void saveBotMeta(bot, {
                   hidden: !hidden
                 })

@@ -40,7 +40,7 @@ import { GroupChatWorkspace, openGroupChat } from './group-chat-view'
 import { groupChatMemberBots } from './group-membership'
 import { $groupMainTabsRev, groupOpenOrigin, shouldRenderGroupChatInPane } from './group-panes'
 import { $activeGroupMemberKeys } from './group-presence'
-import { $showHiddenBots, isBotHidden } from './hidden-bots'
+import { $showHiddenBots, isBackendDefaultRow, isBotHiddenByDefault, isZeroBot } from './hidden-bots'
 import { useBots } from './i18n'
 import { $activityToasts } from './roster-actions'
 import { renderRosterContent } from './roster-pane-content'
@@ -133,16 +133,27 @@ function reconcileRosterSelection(roster: RosterRow[], sources: GatewaySource[],
   const key = $selectedRosterKey.get()
 
   if (key) {
-    if (selectedRosterBot(roster, key) || ghostRosterOwner(key, sources)) {
+    const current = selectedRosterBot(roster, key)
+
+    // The backend's own default profile (爱马仕, the 会话 tab) is not a roster
+    // member — a persisted selection on it re-seats onto the roster (Zero).
+    if (current && !isBackendDefaultRow(current)) {
+      return
+    }
+
+    if (!current && ghostRosterOwner(key, sources)) {
       return
     }
 
     clearSelectedRosterKey(key)
   }
 
-  const first = (Array.isArray(roster) ? roster : []).find(
-    bot => !isBotHidden(bot, metaByName) && botSourceStatus(annotateBotSource(bot, sources)).available
+  const available = (Array.isArray(roster) ? roster : []).filter(
+    bot => !isBotHiddenByDefault(bot, metaByName) && botSourceStatus(annotateBotSource(bot, sources)).available
   )
+
+  // Zero is the roster's default-opened bot; it leads regardless of server order.
+  const first = available.find(isZeroBot) || available[0]
 
   if (first) {
     saveSelectedRosterBot(first)

@@ -417,12 +417,15 @@ export function useStatusbarItems({
 
     // Zero keeps its version in the bar. This build never offers upstream
     // updates, so the pill is a readout that opens About — not an update door.
+    // The label is the version only: the pre-stamp fallback used to print the
+    // product name, which read as the bar announcing "Zero" before the build
+    // version resolved. Until it resolves, the Hash glyph alone stands for it.
     return {
       icon: <Hash className="size-3" />,
       id: 'version-client',
-      label: version ? `v${version}` : 'Zero',
+      label: version ? `v${version}` : undefined,
       lockedVisible: true,
-      title: version ? `Zero ${version}` : 'Zero',
+      title: version ? `Zero ${version}` : 'Hermes version',
       to: `${SETTINGS_ROUTE}?tab=about`,
       variant: 'link'
     }

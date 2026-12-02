@@ -5,8 +5,7 @@ import { botRosterKey, filterBots, preferReachableSameNameRows } from './data'
 import type { $groupChats } from './group-chat'
 import { groupChatMemberBots, groupChatNames, groupLastActivity } from './group-membership'
 import { sortGroupRosterRows } from './group-order'
-import { isBotPinned } from './hidden-bots'
-import { isBotHidden } from './hidden-bots'
+import { isBotHidden, isBotHiddenByDefault, isBotPinnedByDefault } from './hidden-bots'
 import { filterBotsByGateway, groupMatchesRosterFilters, rosterGatewaySections } from './roster-sections'
 import type { rosterGatewayOptions } from './roster-sections'
 import { botRosterMeta } from './routing'
@@ -95,10 +94,11 @@ export function deriveRosterRows(input: RosterRowsInput) {
   } = input
 
   const activeSourceRoster = roster.filter(bot => !bot.remoteSource)
-  // Hidden rows remain fully alive and recoverable at the bottom. Every
-  // non-display consumer continues to receive the complete roster.
+  // Explicitly hidden rows remain fully alive and recoverable at the bottom.
+  // The backend's own default profile (爱马仕, the 会话 tab) is not a roster
+  // member at all — it is neither visible nor in the reveal list.
   const hiddenBots = roster.filter(bot => isBotHidden(bot, allMeta))
-  const visibleRoster = roster.filter(bot => !isBotHidden(bot, allMeta))
+  const visibleRoster = roster.filter(bot => !isBotHiddenByDefault(bot, allMeta))
   const gatewayRoster = filterBotsByGateway(visibleRoster, gatewayFilter)
 
   const filteredRoster = filterBots(gatewayRoster, allMeta, query).filter((bot: RosterRow) =>
@@ -251,7 +251,7 @@ export function sortRosterBots(sourceWithSelectedOwner: RosterRow[], allMeta: Re
   // Messaging-app order: most recent activity first, where "activity" is
   // the newest of (bot created, last message in any of its sessions). A
   // freshly created bot tops the list until another bot gets a message.
-  // No special slot for the primary bot — it competes on recency too.
+  // Pinned rows (Zero, by default) hold the top above activity.
   const activityOf = (bot: RosterRow): number => {
     const created = botRosterMeta(bot, allMeta)?.created || bot.ui_meta?.['hermes-bots']?.created || 0
     const lastMsg = (botActivitySession(bot)?.last_active || 0) * 1000
@@ -260,7 +260,8 @@ export function sortRosterBots(sourceWithSelectedOwner: RosterRow[], allMeta: Re
   }
 
   // Pin is a source-qualified Desktop preference, not gateway profile state.
-  const isPinned = (bot: RosterRow): boolean => isBotPinned(bot, allMeta)
+  // Zero pins by default; every other bot needs an explicit pin.
+  const isPinned = (bot: RosterRow): boolean => isBotPinnedByDefault(bot, allMeta)
 
   const roster = sourceWithSelectedOwner.slice().sort((a, b) => {
     const pa = isPinned(a) ? 1 : 0

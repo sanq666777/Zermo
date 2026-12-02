@@ -256,7 +256,7 @@ describe('@-mention completions', () => {
     expect(provide('').map(item => item.insert)).toContain('@default-vera')
   })
 
-  it('surfaces default as @hermes and prefix-filters on the handle', async () => {
+  it('leaves the local default out of the picker and prefix-filters on the handle', async () => {
     const { provide } = await contributions({
       focused: 'researcher',
       profiles: [
@@ -266,23 +266,25 @@ describe('@-mention completions', () => {
       ]
     })
 
-    expect(provide('').map(item => item.insert)).toEqual(expect.arrayContaining(['@hermes', '@writer-homelab']))
+    // 爱马仕（本地 default，会话页那个）不是名册成员，不作为 @ 目标。
+    expect(provide('').map(item => item.insert)).toEqual(['@writer-homelab'])
     expect(provide('wri').map(item => item.insert)).toEqual(['@writer-homelab'])
   })
 
   it('filters self by the FOCUSED chat owner, not the gateway socket profile', async () => {
     // The socket stays on `default` while the user is inside another bot's
-    // chat; the bot in front of you must not be offered as a handoff target,
-    // and a renamed `default` must stay mentionable from there.
+    // chat; the bot in front of you must not be offered as a handoff target.
+    // The local `default` (爱马仕, the 会话 tab) is not a roster bot either.
     const { provide } = await contributions({
       focused: 'renametest',
-      profiles: [{ display_name: 'Lucy', name: 'default' }, { name: 'renametest' }]
+      profiles: [{ display_name: 'Lucy', name: 'default' }, { name: 'renametest' }, { name: 'ops' }]
     })
 
     const inserts = provide('').map(item => item.insert)
 
-    expect(inserts).toContain('@lucy')
+    expect(inserts).toEqual(['@ops'])
     expect(inserts).not.toContain('@renametest')
+    expect(inserts).not.toContain('@lucy')
   })
 
   it('yields nothing, and never throws, on a cold roster cache', async () => {
@@ -343,10 +345,11 @@ describe('@-mention completions', () => {
       const inserts = provide('').map(item => item.insert)
 
       // Both remote defaults tag as "CoS Bot" — the bare slug names neither, so
-      // the picker pins each to its connection; the local default stays @hermes.
-      expect(inserts).toEqual(expect.arrayContaining(['@hermes', '@cos-bot@vps', '@cos-bot@wsl']))
+      // the picker pins each to its connection. The local default (爱马仕) is
+      // not a roster bot, so it is not offered as a target.
+      expect(inserts).toEqual(expect.arrayContaining(['@cos-bot@vps', '@cos-bot@wsl']))
       expect(inserts).not.toContain('@cos-bot')
-      expect(inserts.filter(insert => insert === '@hermes')).toHaveLength(1)
+      expect(inserts).not.toContain('@hermes')
 
       const qualified = await handler({ text: 'ask @cos-bot@wsl for the plan' })
       expect(qualified.text).toMatch(/message_agent target: "default@wsl"/)

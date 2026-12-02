@@ -546,8 +546,6 @@ class SharedMemory:
 
     def roster_rows(self) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
-        default_dir = self.root
-        rows.append(self._roster_row("default", default_dir, is_default=True))
         profiles = self.root / "profiles"
         if profiles.is_dir():
             for directory in sorted(profiles.iterdir(), key=lambda p: p.name.lower()):
@@ -556,6 +554,9 @@ class SharedMemory:
                 if not _profile_identity(directory):
                     continue
                 rows.append(self._roster_row(directory.name, directory))
+        # Zero 是名册的主机器人，排第一；后端自己的 default（爱马仕，会话页那个）
+        # 不是名册成员，不占一行。它仍然是可用的 profile。
+        rows.sort(key=lambda row: (row["id"] != "zero", row["id"].lower()))
         return rows
 
     def _roster_row(self, profile_id: str, directory: Path, *, is_default: bool = False) -> dict[str, Any]:
