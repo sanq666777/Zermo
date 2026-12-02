@@ -45,7 +45,13 @@ import { transcribeAudioClientDirect } from '@/lib/voice-client-direct'
 import { createComposerAttachmentScope, draftTitleFor, takeSessionDraft } from '@/store/composer'
 import { $gatewaySwitching } from '@/store/gateway-switch'
 import { $pinnedSessionIds, pinSession, unpinSession } from '@/store/layout'
-import { $activeGatewayProfile, $gatewaySwapTarget, $profiles } from '@/store/profile'
+import {
+  $activeGatewayProfile,
+  $gatewaySwapTarget,
+  $profiles,
+  normalizeProfileKey,
+  profileLabel
+} from '@/store/profile'
 import { $projectTree } from '@/store/projects'
 import { sessionAwaitingInput } from '@/store/prompts'
 import {
@@ -760,12 +766,27 @@ function tileWorkspaceScope(storedSessionId: string): Parameters<typeof workspac
 }
 
 /** The tab's CAPTION: a bot chat's owner name over the canonical stored title
- *  (#99152). The menu keeps `tileTitle` — rename/delete show the real row. */
+ *  (#99152). The menu keeps `tileTitle` — rename/delete show the real row.
+ *
+ *  A bot chat landed straight in the main area carries no tile scope; its
+ *  stored title is the canonical "Bot Chat", which is the registry identity,
+ *  not something to show. Fall back to the owning profile's display name. */
 function tileCaption(storedSessionId: string): string {
-  return workspaceOwnerTitle(
-    tileTitle(storedSessionId),
-    $sessionTiles.get().find(tile => tile.storedSessionId === storedSessionId)
-  )
+  const caption = workspaceOwnerTitle(tileTitle(storedSessionId), tileWorkspaceScope(storedSessionId))
+
+  if (caption !== 'Bot Chat') {
+    return caption
+  }
+
+  const profileName = tileStoredRow(storedSessionId)?.profile
+
+  if (!profileName || normalizeProfileKey(profileName) === 'default') {
+    return caption
+  }
+
+  const profile = $profiles.get().find(candidate => candidate.name === profileName)
+
+  return profile ? profileLabel(profile) : caption
 }
 
 /** The `@session` link payload for a tile tab drag — id + owning profile + title.
@@ -1007,7 +1028,15 @@ export const watchSessionTiles = paneMirror<SessionTile>({
   // and without it the tab stays stuck on its "New session" placeholder.
   // (The tab's status dot subscribes to color/state itself, so it needs no
   // `also` entry.)
-  also: [$sessions, $cronSessions, $messagingSessions, $projectTree, $workspaceOwnerLabels],
+  also: [
+    $sessions,
+    $cronSessions,
+    $messagingSessions,
+    $projectTree,
+    $workspaceOwnerLabels,
+    $botChatScopes,
+    $profiles
+  ],
   key: t => t.storedSessionId,
   prefix: 'session-tile',
   dir: t => t.dir,

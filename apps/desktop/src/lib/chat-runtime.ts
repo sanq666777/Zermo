@@ -8,7 +8,7 @@ import { formatRefValue } from '@/components/assistant-ui/directive-text'
 import { type ChatMessage, type ChatMessagePart, chatMessageText, textPart } from '@/lib/chat-messages'
 import { foldPersonalityName } from '@/lib/personalities'
 import type { ComposerAttachment } from '@/store/composer'
-import type { SessionInfo } from '@/types/hermes'
+import type { ProfileInfo, SessionInfo } from '@/types/hermes'
 
 export { BUILTIN_PERSONALITIES } from '@/lib/personalities'
 
@@ -69,6 +69,25 @@ export function sessionTitle(session: SessionInfo): string {
 /** What a session is called before it has been sent — and before its composer
  *  has been typed into, which is the only thing that can name it earlier. */
 export const NEW_SESSION_TITLE = 'New session'
+
+/** The title to SHOW for a session. The canonical "Bot Chat" title is the bot
+ *  chat's registry identity (profile + exact title), never copy: a bot chat is
+ *  shown under its bot's name. Everything else shows its stored title. */
+export function displaySessionTitle(
+  session: SessionInfo,
+  profiles: readonly Pick<ProfileInfo, 'display_name' | 'name'>[]
+): string {
+  const title = sessionTitle(session)
+  const profileName = (session.profile ?? '').trim()
+
+  if (title !== 'Bot Chat' || !profileName || profileName.toLowerCase() === 'default') {
+    return title
+  }
+
+  const profile = profiles.find(candidate => candidate.name === profileName)
+
+  return (profile?.display_name ?? '').trim() || profile?.name || title
+}
 
 export function coerceGatewayText(value: unknown): string {
   if (typeof value === 'string') {

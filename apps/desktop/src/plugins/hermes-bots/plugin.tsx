@@ -32,6 +32,7 @@ import {
   $botsPaneVisible,
   $focusedBotOwner,
   $openBotChat,
+  $pendingBotOpen,
   $selectedBot,
   $selectedRosterHydrated,
   $selectedRosterKey,
@@ -73,7 +74,7 @@ import { annotateOrphanedGroupChatMembers } from './hygiene'
 import { BOTS_LOCALES, botsText } from './i18n'
 import { displayName } from './labels'
 import { startBotRelay, stopBotRelay } from './relay'
-import { $activityToasts } from './roster-actions'
+import { $activityToasts, waitForGatewayReady } from './roster-actions'
 import {
   botChatOwnsWorkspace,
   BotsPane,
@@ -90,6 +91,7 @@ import {
   captureSessionsTabSession,
   captureZeroTabSession,
   restoreSessionsTabSession,
+  restoreZeroTabOnStartup,
   restoreZeroTabSession
 } from './tab-session-memory'
 import { TeammateWaits } from './teammate-waits'
@@ -101,6 +103,11 @@ import zeroAvatar from './zero-avatar.png'
 // "Bots" label the upstream build used. A pointer press on the title arms one
 // direct open of Zero's chat; startup restore and an already-active tab never arm it.
 let zeroTabUserClick = false
+
+/** True until the first sidebar-visibility event of this window. A restored
+ *  ZERO tab never sets {@link zeroTabUserClick}; this tells that cold-start
+ *  restore apart from a later sidebar toggle. */
+let startupZeroRestorePending = true
 
 function ZeroTabTitle() {
   return (
@@ -114,6 +121,85 @@ function ZeroTabTitle() {
       <span className="truncate">Zero</span>
     </span>
   )
+}
+
+/** The local Zero row, waiting for the roster to hydrate after a launch. */
+function waitForZeroRosterRow(timeoutMs = 20_000): Promise<null | RosterRow> {
+  const find = () =>
+    $lastRoster.get().find(row => !row.remoteSource && String(row.name).toLowerCase() === 'zero') ?? null
+
+  const existing = find()
+
+  if (existing) {
+    return Promise.resolve(existing)
+  }
+
+  return new Promise(resolve => {
+    let settled = false
+    let unsubscribe: (() => void) | undefined
+
+    const finish = (row: null | RosterRow) => {
+      if (settled) {
+        return
+      }
+
+      settled = true
+
+      try {
+        unsubscribe?.()
+      } catch {
+        /* the atom already dropped the listener */
+      }
+
+      clearTimeout(timer)
+      resolve(row)
+    }
+
+    const timer = setTimeout(() => finish(find()), Math.max(0, timeoutMs))
+
+    try {
+      unsubscribe = $lastRoster.listen(() => {
+        const row = find()
+
+        if (row) {
+          finish(row)
+        }
+      })
+    } catch {
+      /* no listener: the timer decides */
+    }
+  })
+}
+
+/** Cold start can restore the ZERO tab as the active workspace while the
+ *  center still shows whatever session was focused last (usually 会话's
+ *  爱马仕 chat). The visible tab is the person's ask for Zero, so once the
+ *  gateway and roster can answer, bring Zero's own chat forward. A bot the
+ *  person already opened wins — this never pulls them off it. */
+async function restoreZeroTabAfterStartup(): Promise<void> {
+  if ($openBotChat.get() || $pendingBotOpen.get()) {
+    return
+  }
+
+  // A center already showing a bot's chat is not the stale 会话 session this
+  // restore exists for.
+  const focusedProfile = String(host.state?.focusedSessionProfile?.get?.() || '').trim().toLowerCase()
+
+  if (focusedProfile && focusedProfile !== 'default') {
+    return
+  }
+
+  if (!(await waitForGatewayReady())) {
+    return
+  }
+
+  const zero = await waitForZeroRosterRow()
+
+  if (!zero || !$botsPaneVisible.get() || $openBotChat.get() || $pendingBotOpen.get()) {
+    return
+  }
+
+  await restoreZeroTabOnStartup(zero)
 }
 
 // ── plugin ───────────────────────────────────────────────────────────────────
@@ -604,7 +690,15 @@ export default {
           // A press on the ZERO title is the person asking for Zero's own chat.
           // Startup restore and a tab that was already active never set the flag.
           const openedFromTitle = zeroTabUserClick
+          const isStartupRestore = !openedFromTitle && startupZeroRestorePending
           zeroTabUserClick = false
+          startupZeroRestorePending = false
+
+          if (isStartupRestore) {
+            // A restored ZERO tab: the center must follow it to Zero once the
+            // gateway can answer, not keep the session 会话 was left on.
+            void restoreZeroTabAfterStartup()
+          }
 
           if (openedFromTitle) {
             window.setTimeout(() => {

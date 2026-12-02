@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '@/i18n'
 import { $backendTransitions, backendTransitionLabel, transitionProfileKey } from '@/store/backend-transition'
 import { resetBrowseState } from '@/store/composer-input-history'
-import { $activeGatewayProfile } from '@/store/profile'
+import { $activeGatewayProfile, $profiles, normalizeProfileKey, profileLabel } from '@/store/profile'
 
 import { pickPlaceholder } from '../composer-utils'
 
@@ -31,6 +31,7 @@ export function useComposerPlaceholder({
 }: UseComposerPlaceholderOptions): string {
   const { t } = useI18n()
   const activeProfile = useStore($activeGatewayProfile)
+  const profiles = useStore($profiles)
   const transition = useStore($backendTransitions)[transitionProfileKey(profile || activeProfile)] ?? null
   const newSessionPlaceholders = t.composer.newSessionPlaceholders
   const followUpPlaceholders = t.composer.followUpPlaceholders
@@ -67,11 +68,22 @@ export function useComposerPlaceholder({
   // disabled until the gateway is open again. A plugin-run profile's planned
   // start, restart or stop names itself instead, also while the connection is
   // still open (a start: this computer's backend serves the profile meanwhile).
+  // A bot's chat talks about that bot, not about Hermes: the starter copy names
+  // the profile ("给 Zero 一个任务"). 会话 (the default profile) keeps its text.
+  const ownerProfile = profile || activeProfile
+
+  const ownerName = normalizeProfileKey(ownerProfile) === 'default'
+    ? ''
+    : profileLabel(profiles.find(candidate => candidate.name === ownerProfile) ?? { display_name: '', name: '' })
+
+  const namedResting =
+    ownerName && ownerName !== 'Hermes' ? restingPlaceholder.replace(/\bHermes\b/g, ownerName) : restingPlaceholder
+
   return transition
     ? backendTransitionLabel(transition, t.sandbox)
     : disabled
       ? reconnecting
         ? t.composer.placeholderReconnecting
         : t.composer.placeholderStarting
-      : restingPlaceholder
+      : namedResting
 }

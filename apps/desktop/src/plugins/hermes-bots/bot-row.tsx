@@ -21,6 +21,7 @@ import {
   GlyphSpinner,
   haptic,
   host,
+  localizeFailedTurnNotice,
   queryClient,
   RowButton,
   SessionStatusDot,
@@ -194,8 +195,11 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   const { fromBot } = previewKind(previewSession?.preview, $lastRoster.get(), bot.connectionId)
 
   // DM previews read like DMs: strip the delivery prefix, keep the message.
+  // A failed-turn notice previews in the person's language like the chat does.
   const displayPreview = stripPreviewMarkdown(
-    fromBot ? (previewSession?.preview || '').replace(A2A_PREFIX_RE, '').trim() || '…' : previewSession?.preview || ''
+    fromBot
+      ? (previewSession?.preview || '').replace(A2A_PREFIX_RE, '').trim() || '…'
+      : localizeFailedTurnNotice(previewSession?.preview || '', { allowTruncated: true })
   )
 
   const handle = botHandle(bot.name, bot)

@@ -13,6 +13,7 @@ import { host } from '@hermes/plugin-sdk'
 
 import { $lastRoster, isDefaultBot } from './data'
 import { openBotRecentSession, openBotSessionById } from './recent-session'
+import { openRosterBot } from './roster-actions'
 import type { RosterRow } from './types'
 
 export interface TabSession {
@@ -98,6 +99,24 @@ export async function restoreZeroTabSession(zero: RosterRow): Promise<boolean> {
   }
 
   return openBotRecentSession(zero)
+}
+
+/** Cold start with the ZERO tab restored active: once the gateway can answer,
+ *  the center must show Zero's chat instead of the session 会话 was left on.
+ *  Uses the remembered bot session when there is one; on a first start it
+ *  opens Zero's own chat. */
+export async function restoreZeroTabOnStartup(zero: RosterRow): Promise<boolean> {
+  const memory = zeroTabSession
+
+  const bot = memory
+    ? $lastRoster.get().find(row => !row.remoteSource && String(row.name).toLowerCase() === memory.profile)
+    : undefined
+
+  if (memory && bot && !isShowing(memory.sessionId)) {
+    return openBotSessionById(bot, memory.sessionId, { intent: 'in-place', expectHistory: true })
+  }
+
+  return openRosterBot(zero)
 }
 
 /** The 会话 profile's newest listed session, used when the tab has no memory

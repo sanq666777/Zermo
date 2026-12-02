@@ -26,6 +26,11 @@ export interface NoticeTranslations {
     compactedTurnUnavailable: string
     /** The same refusal for any other stale target: undone in another window, not a user turn, or gone. */
     staleTurnUnavailable: string
+    /** The backend's failed-turn notices (agent/turn_failure_copy.py), shown in the
+     *  person's language. The stored English row is identity-bearing and stays as is. */
+    failedTurnNotProcessed: string
+    failedTurnPartial: string
+    failedTurnAutomationInterrupted: string
     /** Typed /undo /retry /steer /queue lines (the Ink TUI's wording on the same gateway). */
     sessionCommands: SessionCommandNotices
     /** Desktop-side /rollback /agents /config /history /save /export /import /timestamps lines. */
