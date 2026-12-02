@@ -1419,6 +1419,31 @@ export function newBotChat(bot: RosterRow) {
   })
 }
 
+/** Start a fresh session owned by this bot's profile (not a bots-workspace
+ *  chat).  Uses the official new-session door: pins $newChatProfile to the
+ *  bot's profile, requests a fresh draft, and activates the gateway.  The
+ *  session.create RPC reads $newChatProfile and creates the session on the
+ *  right profile.  This is what "新建会话" on the Zero row should call. */
+export function newBotSession(bot: RosterRow) {
+  const route = botConnectionRoute(bot)
+
+  if (!route) {
+    host.notify?.({
+      kind: 'error',
+      message:
+        getPluginCtx()?.i18n?.t('bot.openAnotherChatUnsupported') ?? 'Update Hermes Desktop to open another bot chat.'
+    })
+
+    return
+  }
+
+  // Pin the next new chat to this bot's profile, then request a fresh session.
+  // The official newSessionInProfile is in @/store/profile, but plugins can't
+  // import app-internal modules directly — host.newChat with a string profile
+  // calls newSessionInProfile under the hood (see sdk/index.ts:1263).
+  host.newChat(route.profile, {})
+}
+
 /** Resolve @handles in prose against the Bot Mode roster (local + Connections).
  *  Skips the bot already speaking in this chat. Unique bare names match;
  *  duplicate names require the @name-device handle. */

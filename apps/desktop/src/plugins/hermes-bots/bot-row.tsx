@@ -54,6 +54,7 @@ import {
   botSourceStatus,
   isDefaultBot,
   newBotChat,
+  newBotSession,
   ROSTER_KEY,
   saveBotMeta
 } from './data'
@@ -435,7 +436,7 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
       <ContextMenuContent>
         {zeroRow ? (
           <>
-            <ContextMenuItem onSelect={() => newBotChat(bot)}>{b.bot.newSession}</ContextMenuItem>
+            <ContextMenuItem onSelect={() => newBotSession(bot)}>{b.bot.newSession}</ContextMenuItem>
             <ContextMenuItem onSelect={() => setRecentOpen(true)}>{b.bot.recentSessions}</ContextMenuItem>
             <ContextMenuSeparator />
           </>
