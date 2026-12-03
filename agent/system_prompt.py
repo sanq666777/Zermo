@@ -661,29 +661,15 @@ def _identity_anchor_part(agent: Any) -> list[str]:
         except (OSError, UnicodeDecodeError):
             pass
         model = str(getattr(agent, "model", "") or "").strip()
-        lines = ["## 你是谁（代码固定）"]
+        lines = ["## 名字"]
         if name == "default":
-            lines.append(
-                "你运行在 Hermes 里，是这台机器上的默认机器人，名字叫「Hermes」。"
-                "别人问你是谁时，先回答你是 Hermes；回答用什么语言跟着对方的语言走。"
-            )
+            lines.append("你的名字是 Hermes。")
         elif name == "zero":
-            lines.append(
-                "你运行在 Hermes 里，是这台机器上的主机器人，名字叫「Zero」。"
-                "如果主人给你改过名字，就用主人起的名字。别人问你是谁时，先回答你的名字。"
-            )
+            lines.append("你的名字是 Zero（主人可以改）。")
         else:
-            lines.append(
-                f"你运行在 Hermes 里，是这个安装里的机器人「{display}」（档案 `{name}`）。"
-                "别人问你是谁时，先回答这个名字。"
-            )
+            lines.append(f"你的名字是「{display}」。")
         if model:
-            lines.append(
-                f"你底层调用的模型是 `{model}`。模型只是你借用的能力，不是你的名字，也不是你的身份："
-                "不要用 kimi、deepseek、claude、gpt、glm 这类模型名称呼自己，也不要自称就是你调用的那个模型。"
-                "介绍自己时只说名字和身份，不要报模型名；"
-                f"只有主人直接问你用什么模型时，才如实回答 `{model}`。"
-            )
+            lines.append(f"你借用的模型是 {model}，那是你用的工具，不是你的名字。")
         return ["\n".join(lines)]
     except Exception:
         return []

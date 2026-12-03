@@ -561,10 +561,7 @@ class SharedMemory:
         display = _yaml_field(meta_text, "display_name") or _yaml_field(meta_text, "title") or profile_id
         purpose = _yaml_field(meta_text, "description")
         if not purpose:
-            if is_default:
-                purpose = "正常对话和干活。"
-            else:
-                purpose = "还没有写职责。"
+            purpose = "还没有写职责。"
         skills_dir = directory / "skills"
         skills = sorted(p.name for p in skills_dir.iterdir() if (p / "SKILL.md").is_file()) \
             if skills_dir.is_dir() else []

@@ -12,6 +12,7 @@ import { type RestoreMessageTarget } from '@/components/assistant-ui/thread/type
 import { UserEditComposer } from '@/components/assistant-ui/thread/user-edit-composer'
 import { UserMessage } from '@/components/assistant-ui/thread/user-message'
 import { Intro, type IntroProps } from '@/components/chat/intro'
+import { Wordmark } from '@/components/chat/wordmark'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import type { HermesGateway } from '@/hermes'
 import { useI18n } from '@/i18n'
@@ -41,6 +42,10 @@ interface ThreadProps {
   cwd?: string | null
   gateway?: HermesGateway | null
   intro?: IntroProps
+  /** The wordmark painted through the empty slot when no plugin owns the
+   *  empty session — the active profile's own name, so an empty chat that
+   *  exists (a profile switch, not a fresh draft) still says whose it is. */
+  emptyWordmark?: string
   loading?: ThreadLoadingState
   onBranchInNewChat?: (messageId: string) => void
   onCancel?: () => Promise<void> | void
@@ -63,6 +68,7 @@ export const Thread = memo(function Thread({
   cwd = null,
   gateway = null,
   intro,
+  emptyWordmark,
   loading,
   onBranchInNewChat,
   onCancel,
@@ -165,10 +171,15 @@ export const Thread = memo(function Thread({
   )
 
   // Core's splash belongs to a fresh draft; a session that exists but has
-  // nothing in it yet gets whichever plugin owns it. The slot often renders
-  // nothing, which costs an empty container — harmless, since there is no
-  // content to lay out until the first message swaps this branch out.
-  const emptyBody = intro ? <Intro {...intro} /> : sessionId ? <ChatEmptySlot sessionId={sessionId} /> : null
+  // nothing in it yet gets whichever plugin owns it. Until one does, the
+  // slot paints nothing at all — so an empty session switched into (a profile
+  // switch leaves one) would sit blank. The fallback wordmark stands in until
+  // a plugin claims the session; the first thing anyone paints replaces it.
+  const emptyBody = intro
+    ? <Intro {...intro} />
+    : sessionId
+      ? <ChatEmptySlot sessionId={sessionId} fallback={emptyWordmark ? <Wordmark className="mb-1" text={emptyWordmark} /> : undefined} />
+      : null
 
   const emptyPlaceholder = emptyBody ? (
     <div className="flex min-h-0 w-full flex-col items-center justify-center pt-[var(--composer-measured-height)]">

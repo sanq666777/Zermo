@@ -594,13 +594,19 @@ const ChatViewContent = memo(function ChatViewContent({
   // The empty-session wordmark names the profile whose chat this is: Hermes for
   // the default profile, a bot's own display name otherwise — the same rule the
   // bot chat-empty slot follows, so an empty chat always says whose it is.
-  const introWordmark =
+  // One label serves both empty states: the fresh-draft splash and the
+  // empty-session fallback while no plugin has claimed the session yet.
+  // One label serves both empty states: the fresh-draft splash wordmark and
+  // the empty-session fallback. undefined for the default profile — Intro
+  // then falls back to HERMES AGENT, and the slot's fallback stays off.
+  const emptyWordmark =
     activeGatewayProfile === 'default'
       ? undefined
       : profileLabel(profiles.find(profile => profile.name === activeGatewayProfile) ?? {
           display_name: '',
           name: activeGatewayProfile
         })
+  const introWordmark = emptyWordmark
   const introSplash = useStore($introSplash)
   // PERF: ChatView must not subscribe to the view's $messages — the atom is
   // replaced on every streaming delta flush (~30×/s) and a subscription here
@@ -838,6 +844,7 @@ const ChatViewContent = memo(function ChatViewContent({
             cwd={currentCwd}
             gateway={gateway}
             intro={showIntro ? { personality: introPersonality, seed: introSeed, wordmark: introWordmark } : undefined}
+            emptyWordmark={emptyWordmark}
             loading={threadLoading}
             onBranchInNewChat={onBranchInNewChat}
             onCancel={haltRun}

@@ -6,6 +6,10 @@
  * happened to register first suppress the one that actually owns the chat —
  * silently, permanently, and only for some users, since registration order
  * depends on which plugins are installed.
+ *
+ * A session nobody claims (a profile-switch draft: not any plugin's chat)
+ * still has to say whose it is — the core fallback stands in until a
+ * contribution paints, then yields.
  */
 
 import { render, screen } from '@testing-library/react'
@@ -13,6 +17,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { registry } from '@/contrib'
 import { CHAT_EMPTY_AREA, type ChatEmptyContribution } from '@/lib/chat-empty'
+import { Wordmark } from '@/components/chat/wordmark'
 
 import { ChatEmptySlot } from './chat-empty-slot'
 
@@ -66,5 +71,30 @@ describe('an empty transcript asks every contributor', () => {
     render(<ChatEmptySlot sessionId="s-1" />)
 
     expect(screen.getByTestId('owner').textContent).toBe('still here')
+  })
+})
+
+describe('an empty session nobody claims', () => {
+  it('falls back to the core wordmark when every contributor declines', () => {
+    contribute('declines', () => null)
+
+    const { container } = render(
+      <ChatEmptySlot fallback={<Wordmark className="mb-1" text="Zero" />} sessionId="s-1" />
+    )
+
+    // The wordmark renders its text twice (fit-text twin); the visible span
+    // carries the name.
+    expect(container.querySelector('.wordmark > span > span')?.textContent).toBe('Zero')
+  })
+
+  it('yields to the contributor that claims the same session', () => {
+    contribute('owns', ({ sessionId }) => <span data-testid="owner">owner of {sessionId}</span>)
+
+    const { container } = render(
+      <ChatEmptySlot fallback={<Wordmark className="mb-1" text="Zero" />} sessionId="s-1" />
+    )
+
+    expect(screen.getByTestId('owner').textContent).toBe('owner of s-1')
+    expect(container.querySelector('[data-slot="empty_fallback"]')).toBeNull()
   })
 })

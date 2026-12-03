@@ -1,5 +1,5 @@
-import type { FC } from 'react'
-import { useMemo } from 'react'
+import type { FC, ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { useContributions } from '@/contrib'
 import { ContribBoundary, ContribRender } from '@/contrib/react/boundary'
@@ -21,6 +21,12 @@ import { CHAT_EMPTY_AREA, type ChatEmptyContribution } from '@/lib/chat-empty'
  * one that owns it, permanently and silently, purely on registration order.
  * Mounting all of them means disjoint owners each work; two claiming the same
  * session render both, which is a visible conflict rather than a silent drop.
+ *
+ * A session nobody claims (a profile-switch draft is not any plugin's chat)
+ * would otherwise paint nothing. The core fallback stands in until one of the
+ * mounted contributors paints: whether anything painted is only knowable after
+ * mount, so the check runs in a layout effect — by then a claim is already on
+ * screen and the fallback never outranks it.
  */
 const ChatEmptyEntry: FC<{ id: string; render: ChatEmptyContribution['render']; sessionId: string }> = ({
   id,
@@ -38,18 +44,39 @@ const ChatEmptyEntry: FC<{ id: string; render: ChatEmptyContribution['render']; 
   )
 }
 
-export const ChatEmptySlot: FC<{ sessionId: string }> = ({ sessionId }) => {
+export const ChatEmptySlot: FC<{ fallback?: ReactNode; sessionId: string }> = ({ fallback, sessionId }) => {
   const contributions = useContributions(CHAT_EMPTY_AREA)
+  const slotRef = useRef<HTMLDivElement>(null)
+  const [claimed, setClaimed] = useState(false)
+
+  // Whether any contribution painted is only knowable after mount — a bot
+  // chat's roster lands after the transcript, and the slot exists precisely so
+  // the claim can appear then. The effect re-runs when the roster lands and
+  // the mounted contribution re-renders with content.
+  useLayoutEffect(() => {
+    const slot = slotRef.current
+
+    if (!slot) {
+      return
+    }
+
+    const painted = Array.from(slot.children).some(child => child.childNodes.length > 0)
+
+    setClaimed(painted)
+  }, [contributions, sessionId])
 
   return (
     <>
-      {contributions.map(contribution => {
-        const render = (contribution.data as ChatEmptyContribution | undefined)?.render
+      <div ref={slotRef}>
+        {contributions.map(contribution => {
+          const render = (contribution.data as ChatEmptyContribution | undefined)?.render
 
-        return render ? (
-          <ChatEmptyEntry id={contribution.id} key={contribution.id} render={render} sessionId={sessionId} />
-        ) : null
-      })}
+          return render ? (
+            <ChatEmptyEntry id={contribution.id} key={contribution.id} render={render} sessionId={sessionId} />
+          ) : null
+        })}
+      </div>
+      {!claimed && fallback}
     </>
   )
 }
