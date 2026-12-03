@@ -67,7 +67,7 @@ export async function listBotRecentSessions(
   )
 
   const all = res?.sessions ?? []
-  console.info('[zero-history]', JSON.stringify({ got: all.length, withMessages: all.filter(row => (row.message_count ?? 1) > 0).length, route: route ? `${route.connectionId}:${route.profile}` : null }))
+  console.warn('[zero-history]', JSON.stringify({ got: all.length, withMessages: all.filter(row => (row.message_count ?? 1) > 0).length, route: route ? `${route.connectionId}:${route.profile}` : null }))
 
   return all
     .filter(row => row.source !== 'cron' && (row.message_count ?? 1) > 0)

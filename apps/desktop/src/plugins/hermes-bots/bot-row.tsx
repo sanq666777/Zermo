@@ -249,7 +249,7 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
         }
       })
       .catch(error => {
-        console.info('[zero-history] failed', String(error?.message || error))
+        console.warn('[zero-history] failed', String(error?.message || error))
 
         if (!cancelled) {
           setRecentRows([])
