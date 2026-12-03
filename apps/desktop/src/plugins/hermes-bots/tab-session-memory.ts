@@ -12,9 +12,8 @@
 import { host } from '@hermes/plugin-sdk'
 
 import { resolveExpectHistory } from './canonical-chat'
-import { $lastRoster, isDefaultBot } from './data'
-import { openBotRecentSession, openBotSessionById } from './recent-session'
-import { openRosterBot } from './roster-actions'
+import { $lastRoster, isDefaultBot, newBotChat } from './data'
+import { openBotSessionById } from './recent-session'
 import type { RosterRow } from './types'
 
 export interface TabSession {
@@ -54,7 +53,25 @@ export function captureZeroTabSession() {
 
   if (snapshot && snapshot.profile !== 'default') {
     zeroTabSession = snapshot
+  } else if (!snapshot) {
+    // Left from a blank new chat: come back to a blank new chat.
+    zeroTabSession = null
   }
+}
+
+/** Forget the remembered ZERO conversation (it was deleted). */
+export function forgetZeroTabSession(sessionId: string) {
+  if (zeroTabSession?.sessionId === sessionId) {
+    zeroTabSession = null
+  }
+}
+
+/** The hidden forever "Bot Chat" is not one of Zero's conversations any more:
+ *  Zero's chats are ordinary, listed, deletable sessions like Hermes's. */
+function isCanonicalChat(bot: RosterRow, sessionId: string): boolean {
+  const canonical = bot.canonical_session
+
+  return Boolean(canonical && (canonical.id === sessionId || canonical.resolved_id === sessionId))
 }
 
 /** Whether the remembered chat has anything to paint. An EMPTY chat opened as
@@ -129,8 +146,9 @@ export async function restoreSessionsTabSession(): Promise<void> {
   }
 }
 
-/** Re-open the ZERO tab's remembered bot session, or fall back to Zero's
- *  recent conversation when there is no memory yet. */
+/** Entering ZERO: back to the conversation that was open when ZERO was left,
+ *  or a blank new Zero chat when there is none. Zero no longer has one fixed
+ *  main chat; every conversation is an ordinary session in its history list. */
 export async function restoreZeroTabSession(zero: RosterRow): Promise<boolean> {
   const memory = zeroTabSession
 
@@ -138,33 +156,26 @@ export async function restoreZeroTabSession(zero: RosterRow): Promise<boolean> {
     ? $lastRoster.get().find(row => !row.remoteSource && String(row.name).toLowerCase() === memory.profile)
     : undefined
 
-  if (memory && bot && !isShowing(memory.sessionId)) {
-    return openBotSessionById(bot, memory.sessionId, { intent: 'in-place', expectHistory: rememberedHasHistory(bot, memory.sessionId) })
+  if (memory && bot && !isCanonicalChat(bot, memory.sessionId)) {
+    if (isShowing(memory.sessionId)) {
+      return true
+    }
+
+    return openBotSessionById(bot, memory.sessionId, {
+      intent: 'in-place',
+      expectHistory: rememberedHasHistory(bot, memory.sessionId)
+    })
   }
 
-  if (memory && bot) {
-    return true
-  }
+  zeroTabSession = null
+  newBotChat(zero)
 
-  return openBotRecentSession(zero)
+  return true
 }
 
-/** Cold start with the ZERO tab restored active: once the gateway can answer,
- *  the center must show Zero's chat instead of the session 会话 was left on.
- *  Uses the remembered bot session when there is one; on a first start it
- *  opens Zero's own chat. */
+/** Cold start with the ZERO tab active: same rule as a user entry. */
 export async function restoreZeroTabOnStartup(zero: RosterRow): Promise<boolean> {
-  const memory = zeroTabSession
-
-  const bot = memory
-    ? $lastRoster.get().find(row => !row.remoteSource && String(row.name).toLowerCase() === memory.profile)
-    : undefined
-
-  if (memory && bot && !isShowing(memory.sessionId)) {
-    return openBotSessionById(bot, memory.sessionId, { intent: 'in-place', expectHistory: rememberedHasHistory(bot, memory.sessionId) })
-  }
-
-  return openRosterBot(zero)
+  return restoreZeroTabSession(zero)
 }
 
 /** The 会话 profile's newest listed session, used when the tab has no memory

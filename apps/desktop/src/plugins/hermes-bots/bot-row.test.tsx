@@ -61,6 +61,13 @@ vi.mock('./canonical-chat', () => ({
 
 vi.mock('./roster-actions', () => ({ openRosterBot }))
 
+const { restoreZeroTabSession, forgetZeroTabSession } = vi.hoisted(() => ({
+  restoreZeroTabSession: vi.fn(async () => true),
+  forgetZeroTabSession: vi.fn()
+}))
+
+vi.mock('./tab-session-memory', () => ({ forgetZeroTabSession, restoreZeroTabSession }))
+
 const { botRecentSession, listBotRecentSessions, openBotRecentSession, openBotSessionById } = vi.hoisted(() => ({
   botRecentSession: vi.fn(() => null),
   listBotRecentSessions: vi.fn(async () => [] as Array<{ id: string; title: string; lastActive?: number }>),
@@ -179,19 +186,18 @@ describe('Zero row: recent sessions', () => {
     ])
   })
 
-  it('expands through the arrow toggle and fetches the sessions once', async () => {
+  it('shows the history expanded by default and collapses through the arrow', async () => {
     const { container } = render(<BotRow bot={zero} onDelete={noop} onEdit={noop} onGroup={noop} onNewSection={noop} />)
-
-    const arrow = container.querySelector('button[aria-expanded]')!
-    expect(arrow.getAttribute('aria-expanded')).toBe('false')
-
-    fireEvent.click(arrow)
     await act(async () => undefined)
 
+    const arrow = container.querySelector('button[aria-expanded]')!
     expect(arrow.getAttribute('aria-expanded')).toBe('true')
     expect(listBotRecentSessions).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain('First conversation')
     expect(container.textContent).toContain('Second conversation')
+
+    fireEvent.click(arrow)
+    expect(arrow.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('keeps the expansion across a roster refresh (store, not component state)', async () => {
@@ -199,34 +205,34 @@ describe('Zero row: recent sessions', () => {
       <BotRow bot={zero} onDelete={noop} onEdit={noop} onGroup={noop} onNewSection={noop} />
     )
 
+    // Collapse it, then let a roster refresh rebuild the row: the choice holds.
     fireEvent.click(container.querySelector('button[aria-expanded]')!)
     await act(async () => undefined)
-    expect(container.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(container.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false')
 
-    // The roster refresh rebuilds the row; component state would collapse here.
     rerender(<BotRow bot={zero} onDelete={noop} onEdit={noop} onGroup={noop} onNewSection={noop} />)
 
-    expect(container.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(container.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false')
     expect(listBotRecentSessions).toHaveBeenCalledTimes(1)
   })
 
-  it('leads the list with a new-session entry', async () => {
+  it('leads the list with a new-session entry and offers delete on each row', async () => {
     const { container } = render(<BotRow bot={zero} onDelete={noop} onEdit={noop} onGroup={noop} onNewSection={noop} />)
-
-    fireEvent.click(container.querySelector('button[aria-expanded]')!)
     await act(async () => undefined)
 
     const labels = [...container.querySelectorAll('button')].map(el => el.textContent || '')
     expect(labels.some(text => text.toLowerCase().includes('new session'))).toBe(true)
+    expect(container.querySelectorAll('button[aria-label="Delete"]').length).toBe(2)
   })
 
-  it('clicking the row opens the most recent session and expands the list', async () => {
+  it('clicking the row returns to the remembered chat (or a blank one), never the most recent', async () => {
     const { container } = render(<BotRow bot={zero} onDelete={noop} onEdit={noop} onGroup={noop} onNewSection={noop} />)
 
     fireEvent.click(container.querySelector('button')!)
     await act(async () => undefined)
 
-    expect(openBotRecentSession).toHaveBeenCalledWith(zero)
+    expect(restoreZeroTabSession).toHaveBeenCalledWith(zero)
+    expect(openBotRecentSession).not.toHaveBeenCalled()
     expect(listBotRecentSessions).toHaveBeenCalled()
   })
 })

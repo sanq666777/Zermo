@@ -83,7 +83,14 @@ import {
   openBotSessionById
 } from './recent-session'
 import { openRosterBot } from './roster-actions'
-import { botRosterMeta, botWorkspaceOwnerKey, setBotsWorkspaceOwner } from './routing'
+import {
+  backendTargetProfile,
+  botConnectionRoute,
+  botRosterMeta,
+  botWorkspaceOwnerKey,
+  requestForBot,
+  setBotsWorkspaceOwner
+} from './routing'
 import { rowAge } from './row-age'
 import {
   A2A_PREFIX_RE,
@@ -95,6 +102,7 @@ import {
   workerActiveAt
 } from './row-helpers'
 import { openBotScreen } from './screen-open'
+import { forgetZeroTabSession, restoreZeroTabSession } from './tab-session-memory'
 import type { GroupMember, RosterRow } from './types'
 import {
   $botSections,
@@ -158,11 +166,45 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   // the expansion on each rebuild (Zero's list collapsing the moment the
   // row remounts). The arrow toggle is the only writer.
   const zeroRecentOpenAll = useValue($zeroRecentOpen)
-  const recentOpen = zeroRecentOpenAll[botRosterKey(bot)] ?? false
+  const recentOpen = zeroRecentOpenAll[botRosterKey(bot)] ?? zeroRow
   const setRecentOpen = (next: boolean) => {
     $zeroRecentOpen.set({ ...$zeroRecentOpen.get(), [botRosterKey(bot)]: next })
   }
   const [recentRows, setRecentRows] = useState<BotRecentSessionRow[] | null>(null)
+  // Re-read the history when the chat on screen changes or the roster reports a
+  // newer session, so a conversation started in a blank chat shows up in the
+  // list as soon as it exists.
+  const focusedForList = String(useValue(host.state.focusedStoredSessionId) || '')
+  const lastSessionForList = `${bot.last_session?.id || ''}:${bot.last_session?.title || ''}`
+  const [recentRefresh, setRecentRefresh] = useState(0)
+  const deleteRecentSession = async (sessionId: string) => {
+    const viewing = String(host.state.focusedStoredSessionId?.get?.() || '').trim() === sessionId
+
+    forgetZeroTabSession(sessionId)
+
+    if (viewing) {
+      // A live chat cannot be deleted; step to a blank chat first.
+      newBotChat(bot)
+    }
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        await requestForBot(bot, 'session.delete', {
+          session_id: sessionId,
+          profile: backendTargetProfile(botConnectionRoute(bot), bot.name)
+        })
+        break
+      } catch (error) {
+        if (attempt === 5) {
+          host.notifyError?.(error, t.common.delete)
+        } else {
+          await new Promise(resolve => window.setTimeout(resolve, 500))
+        }
+      }
+    }
+
+    setRecentRefresh(value => value + 1)
+  }
   const rosterKeyForSessions = botRosterKey(bot)
 
   useEffect(() => {
@@ -189,7 +231,7 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- roster rows are rebuilt per fetch; the key names the same bot
-  }, [recentOpen, zeroRow, rosterKeyForSessions])
+  }, [recentOpen, zeroRow, rosterKeyForSessions, focusedForList, lastSessionForList, recentRefresh])
 
   const { shape, color, image } = botAppearance(bot.name, meta)
   // The zero profile is Zero: it shows Zero's own avatar until the person
@@ -291,7 +333,7 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
       // landed in — the canonical Bot Chat is not Zero's identity the way it
       // is for other bots; Zero's chats are a series of recent sessions.
       setRecentOpen(true)
-      void openBotRecentSession(bot)
+      void restoreZeroTabSession(bot)
 
       return
     }
@@ -424,8 +466,6 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
           <div className="px-1 py-0.5 text-[0.6875rem] text-(--ui-text-quaternary)">{b.bot.recentSessions}</div>
           {recentRows === null ? (
             <div className="px-1 py-1 text-xs text-(--ui-text-quaternary)">…</div>
-          ) : recentRows.length === 0 ? (
-            <div className="px-1 py-1 text-xs text-(--ui-text-quaternary)">{b.bot.noRecentSessions}</div>
           ) : (
             <>
               {/* A fixed "+ 新建会话" leads the list: starting another Zero
@@ -442,30 +482,46 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
                 <Codicon className="shrink-0" name="add" />
                 <span className="min-w-0 truncate">{b.bot.newSession}</span>
               </button>
+              {recentRows.length === 0 ? (
+                <div className="px-1 py-1 text-xs text-(--ui-text-quaternary)">{b.bot.noRecentSessions}</div>
+              ) : null}
               {recentRows.map(session => {
                 // The session currently on screen is highlighted so the person
                 // sees which conversation the row click landed them in.
                 const viewing = String(host.state.focusedStoredSessionId?.get?.() || '').trim() === session.id
 
                 return (
-                  <button
-                    className={cn(
-                      'flex w-full min-w-0 items-center justify-between gap-2 rounded px-1 py-1 text-left text-xs hover:bg-(--chrome-action-hover)',
-                      viewing && 'bg-(--chrome-action-hover) font-medium'
-                    )}
-                    key={session.id}
-                    onClick={() => {
-                      void openBotSessionById(bot, session.id, { intent: 'in-place', expectHistory: true })
-                    }}
-                    type="button"
-                  >
-                    <span className="min-w-0 truncate">{session.title}</span>
-                    {session.lastActive ? (
-                      <span className="shrink-0 text-[0.6875rem] text-(--ui-text-quaternary)">
-                        {rowAge(session.lastActive * 1000, t.sidebar.row)}
-                      </span>
-                    ) : null}
-                  </button>
+                  <div className="group/recent relative min-w-0" key={session.id}>
+                    <button
+                      className={cn(
+                        'flex w-full min-w-0 items-center justify-between gap-2 rounded px-1 py-1 pr-6 text-left text-xs hover:bg-(--chrome-action-hover)',
+                        viewing && 'bg-(--chrome-action-hover) font-medium'
+                      )}
+                      onClick={() => {
+                        void openBotSessionById(bot, session.id, { intent: 'in-place', expectHistory: true })
+                      }}
+                      type="button"
+                    >
+                      <span className="min-w-0 truncate">{session.title}</span>
+                      {session.lastActive ? (
+                        <span className="shrink-0 text-[0.6875rem] text-(--ui-text-quaternary) group-hover/recent:invisible">
+                          {rowAge(session.lastActive * 1000, t.sidebar.row)}
+                        </span>
+                      ) : null}
+                    </button>
+                    <button
+                      aria-label={t.common.delete}
+                      className="absolute right-0.5 top-1/2 hidden size-5 -translate-y-1/2 place-items-center rounded text-(--ui-text-quaternary) hover:bg-(--chrome-action-hover) hover:text-(--ui-text-secondary) group-hover/recent:grid"
+                      onClick={event => {
+                        event.stopPropagation()
+                        void deleteRecentSession(session.id)
+                      }}
+                      title={t.common.delete}
+                      type="button"
+                    >
+                      <Codicon name="trash" size="0.75rem" />
+                    </button>
+                  </div>
                 )
               })}
             </>
@@ -486,8 +542,12 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
             <ContextMenuSeparator />
           </>
         ) : null}
-        <ContextMenuItem onSelect={() => void openRosterBot(bot)}>{b.bot.openBotChat}</ContextMenuItem>
-        <ContextMenuItem onSelect={() => void openRosterBot(bot, { intent: 'tab' })}>{b.bot.openBotChatInNewTab}</ContextMenuItem>
+        {zeroRow ? null : (
+          <>
+            <ContextMenuItem onSelect={() => void openRosterBot(bot)}>{b.bot.openBotChat}</ContextMenuItem>
+            <ContextMenuItem onSelect={() => void openRosterBot(bot, { intent: 'tab' })}>{b.bot.openBotChatInNewTab}</ContextMenuItem>
+          </>
+        )}
         <ContextMenuItem onSelect={() => openBotScreen(bot, meta)}>{b.screen.menu}</ContextMenuItem>
         <ContextMenuCheckboxItem
           checked={Boolean(meta?.screenAutoOpen)}
