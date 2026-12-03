@@ -52,7 +52,17 @@ function focusedStoredId(): string {
 function botForChat(roster: readonly RosterRow[], sessionId: string): null | RosterRow {
   // Stored ids pass straight through, so a shell that hands us one still
   // resolves; otherwise the focused chat is the empty one being looked at.
-  return botForStoredId(roster, sessionId) ?? botForStoredId(roster, focusedStoredId())
+  const canonical = botForStoredId(roster, sessionId) ?? botForStoredId(roster, focusedStoredId())
+
+  if (canonical) {
+    return canonical
+  }
+
+  // Zero's chats are ordinary sessions now (no single canonical Bot Chat), so a
+  // blank Zero chat is claimed by profile: it gets the same title + caption page.
+  const profile = String(host.state.focusedSessionProfile?.get?.() ?? '').trim().toLowerCase()
+
+  return profile === 'zero' ? (roster.find(row => isZeroBot(row)) ?? null) : null
 }
 
 export function BotChatEmpty({ sessionId }: { sessionId: string }) {
@@ -64,6 +74,7 @@ export function BotChatEmpty({ sessionId }: { sessionId: string }) {
   const roster = useValue($lastRoster)
   const allMeta = useValue($botMeta)
   useValue(host.state.focusedStoredSessionId)
+  useValue(host.state.focusedSessionProfile)
   const bot = botForChat(roster, sessionId)
 
   if (!bot) {
