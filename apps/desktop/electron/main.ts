@@ -8414,7 +8414,10 @@ function validateDesktopProfileRoute(route: DesktopProfileRoute) {
 }
 
 function readActiveDesktopProfile() {
-  return desktopProfilePreferences.readActive()
+  // Zero fork: the app always opens on Hermes (the default profile, the 会话
+  // tab), whichever bot was used last. The last-used value is still recorded
+  // for anything else that reads it, it just no longer picks the launch.
+  return desktopProfilePreferences.readActive() === null ? null : 'default'
 }
 
 function writeActiveDesktopProfile(name: string | null): string | null {
