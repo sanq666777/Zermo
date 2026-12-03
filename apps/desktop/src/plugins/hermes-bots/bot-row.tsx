@@ -29,7 +29,7 @@ import {
   useI18n,
   useValue
 } from '@hermes/plugin-sdk'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { avatarColor, botAppearance, BotFace } from './avatar'
 import { isBackfilledFacePng } from './avatar-image'
@@ -177,6 +177,7 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   const focusedForList = String(useValue(host.state.focusedStoredSessionId) || '')
   const lastSessionForList = `${bot.last_session?.id || ''}:${bot.last_session?.title || ''}`
   const [recentRefresh, setRecentRefresh] = useState(0)
+  const recentRetryRef = useRef(0)
   const archiveLabel = t.sidebar.row.archive
   const deleteRecentSession = async (sessionId: string) => {
     const viewing = String(host.state.focusedStoredSessionId?.get?.() || '').trim() === sessionId
@@ -237,22 +238,34 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
     }
 
     let cancelled = false
-    setRecentRows(null)
+    let retryTimer: number | undefined
+    setRecentRows(current => current ?? null)
 
     void listBotRecentSessions(bot)
       .then(rows => {
         if (!cancelled) {
+          recentRetryRef.current = 0
           setRecentRows(rows)
         }
       })
       .catch(() => {
         if (!cancelled) {
           setRecentRows([])
+          // The row mounts at startup, often before Zero's backend answers; a
+          // failed read must not leave the history empty for the whole session.
+          if (recentRetryRef.current < 10) {
+            recentRetryRef.current += 1
+            retryTimer = window.setTimeout(() => setRecentRefresh(value => value + 1), 2000)
+          }
         }
       })
 
     return () => {
       cancelled = true
+
+      if (retryTimer !== undefined) {
+        window.clearTimeout(retryTimer)
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- roster rows are rebuilt per fetch; the key names the same bot
   }, [recentOpen, zeroRow, rosterKeyForSessions, focusedForList, lastSessionForList, recentRefresh])

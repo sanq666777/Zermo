@@ -37,7 +37,7 @@ export function botRecentSession(bot: null | RosterRow | undefined): null | { id
 }
 
 /** How many ordinary sessions a bot row's expanded list shows. */
-export const RECENT_SESSION_LIMIT = 5
+export const RECENT_SESSION_LIMIT = 8
 
 export interface BotRecentSessionRow {
   id: string
@@ -55,15 +55,19 @@ export async function listBotRecentSessions(
 ): Promise<BotRecentSessionRow[]> {
   const route = botConnectionRoute(bot)
 
-  const res = await requestForBot<{ sessions?: Array<{ id?: string; last_active?: number; title?: string; source?: string }> }>(
+  // Over-fetch: blank new chats leave untitled empty rows, newest first, and a
+  // tight limit filled up with them pushed every real conversation off the list.
+  const res = await requestForBot<{
+    sessions?: Array<{ id?: string; last_active?: number; message_count?: number; source?: string; title?: string }>
+  }>(
     bot,
     'session.list',
-    { profile: backendTargetProfile(route, bot.name), limit: limit + 1 },
+    { profile: backendTargetProfile(route, bot.name), limit: Math.max(limit * 8, 60) },
     { spawnPriority: 'foreground' }
   )
 
   return (res?.sessions ?? [])
-    .filter(row => row.source !== 'cron')
+    .filter(row => row.source !== 'cron' && (row.message_count ?? 1) > 0)
     .map(row => ({
       id: String(row.id || '').trim(),
       title: String(row.title || '').trim(),
