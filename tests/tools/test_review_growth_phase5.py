@@ -147,19 +147,36 @@ def test_writing_correction_becomes_a_mistake_card_not_a_writing_line():
     assert len(list((home / "examples" / "mistakes").glob("*.md"))) == 1
 
 
+def _seed_recurring_memory(home: Path, text: str) -> None:
+    memories = home / "memories"
+    memories.mkdir(parents=True, exist_ok=True)
+    daily = memories / "daily"
+    daily.mkdir(parents=True, exist_ok=True)
+    (memories / "MEMORY.md").write_text(f"{text}\n", encoding="utf-8")
+    (daily / "2026-11-30.md").write_text(f"复盘记录：{text}\n", encoding="utf-8")
+
+
 def test_personality_one_candidate_per_day_and_soul_waits_for_the_examiner():
     home = _home()
     _seed_files(home)
     before = (home / "SOUL.md").read_text(encoding="utf-8")
 
+    # Slow-channel gate: a one-off lesson without recurring memory is deferred to memory.
+    deferred = _memory_write(target="soul", content="被纠正时先接住，不急着解释")
+    assert not deferred["success"] and deferred.get("deferred_to_memory") is True, deferred
+    assert (home / "SOUL.md").read_text(encoding="utf-8") == before
+
+    # Once the pattern recurs in memory, it becomes today's single candidate.
+    _seed_recurring_memory(home, "被纠正时先接住，不急着解释")
     first = _memory_write(target="soul", content="被纠正时先接住，不急着解释")
     assert first["success"] and first["kind"] == "personality_candidate", first
-    # The lesson waits as a candidate; SOUL only changes after the daily exam passes it.
+    # The lesson waits as a candidate; SOUL only changes on the daily merge pass.
     assert (home / "SOUL.md").read_text(encoding="utf-8") == before
     candidates = list((home / "exam" / "candidates").glob("soul-*.md"))
     assert len(candidates) == 1
     assert "被纠正时先接住" in candidates[0].read_text(encoding="utf-8")
 
+    _seed_recurring_memory(home, "今天再长一条")
     second = _memory_write(target="soul", content="今天再长一条")
     assert not second["success"] and "一天" in second["error"]
 
@@ -172,7 +189,8 @@ def test_personality_section_caps_at_fifteen_entries_when_merging():
     text += "".join(f"- [2026-01-{index:02d}] 第{index}条成长\n" for index in range(1, 16))
     soul.write_text(text, encoding="utf-8")
 
-    # A candidate may still be left; the merge is what refuses past the cap.
+    # A candidate may still be left once recurring; the merge is what refuses past the cap.
+    _seed_recurring_memory(home, "再长一条")
     left = _memory_write(target="soul", content="再长一条")
     assert left["success"], left
     from agent.soul_exam import merge_lines_into_soul

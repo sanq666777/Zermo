@@ -1,16 +1,17 @@
-"""First-meet seeds and the two reset semantics.
+"""First-meet user seed and the two reset semantics.
 
-A profile is an instance: it has a present identity (``SOUL.md``), a memory of the
-person it talks to (``memories/USER.md`` and the ``scope=user`` entries in
-``MEMORY.md``), and a body of ability (skills, examples, DEEP, project memory).
-``first-meet/`` holds the two texts a fresh instance starts from.
+A profile is an instance: it has a single ``SOUL.md`` (base identity plus any grown lines
+under ``## 长出来的东西``), a memory of the person it talks to (``memories/USER.md`` and the
+``scope=user`` entries in ``MEMORY.md``), and a body of ability (skills, examples, DEEP,
+project memory). ``first-meet/USER.md`` holds the fresh user-profile seed; SOUL has no
+separate seed file.
 
 * Reset memory keeps the present identity and ability; it forgets the person:
   old user entries are archived, ``USER.md`` returns to the first-meet seed, and a
   ``forget_before`` marker keeps daily/archive recall from reaching past it.
-* Reset profile does the same and also returns the identity — SOUL, display name,
-  avatar — to the first-meet seed, archives the old daily notes, and archives the
-  old conversations. Skills, examples, mistakes, DEEP and project memory stay.
+* Reset profile does the same and also strips grown entries from ``SOUL.md`` (keeping its
+  base text intact), resets display name/avatar, archives the old daily notes, and archives
+  the old conversations. Skills, examples, mistakes, DEEP and project memory stay.
 
 Every reset backs up the identity/memory files first; a failure leaves the profile
 as it was and reports the error.
@@ -29,20 +30,8 @@ from typing import Any, Optional
 logger = logging.getLogger(__name__)
 
 FIRST_MEET_DIR = "first-meet"
-SEED_SOUL_NAME = "SOUL.md"
 SEED_USER_NAME = "USER.md"
 EXAMPLE_BUCKETS = ("mistakes", "own", "external")
-
-FIRST_MEET_SOUL = """# Zero
-
-我是 Zero，住在 Hermes 里。
-
-我不记得任何人，也没有欠下任何旧账。眼前的一切对我来说都是第一次。
-
-我还没长出脾气，也没有固定的样子。名字、说话的习惯、在意什么，可以以后一起慢慢定。现在的我是一张干净的纸，但不是空壳：本事都在，只是还没长出只属于我的棱角。
-
-## 长出来的东西
-"""
 
 FIRST_MEET_USER = """# 他
 
@@ -63,34 +52,54 @@ def seed_dir(home: Path | str) -> Path:
 
 
 def ensure_seeds(home: Path | str) -> dict[str, str]:
-    """Write the two first-meet seeds if missing; never overwrite a customized seed.
+    """Write the first-meet user seed if missing; never overwrite a customized seed.
 
-    Returns the seed paths keyed ``soul``/``user``.
+    SOUL.md is a single file per profile (no separate first-meet/SOUL.md copy).
+    Returns the seed paths keyed ``user``.
     """
     base = seed_dir(home)
     base.mkdir(parents=True, exist_ok=True)
-    paths = {
-        "soul": base / SEED_SOUL_NAME,
-        "user": base / SEED_USER_NAME,
-    }
-    for key, text in (("soul", FIRST_MEET_SOUL), ("user", FIRST_MEET_USER)):
-        path = paths[key]
-        if not path.exists():
-            _atomic_write(path, text)
+    user_path = base / SEED_USER_NAME
+    if not user_path.exists():
+        _atomic_write(user_path, FIRST_MEET_USER)
     # Every instance owns its example library from day one; empty buckets are enough,
     # the index is built on first use.
     for bucket in EXAMPLE_BUCKETS:
         (_home(home) / "examples" / bucket).mkdir(parents=True, exist_ok=True)
-    return {key: str(path) for key, path in paths.items()}
+    return {"user": str(user_path)}
 
 
-def _seed_text(home: Path | str, key: str) -> str:
+def _seed_text(home: Path | str, key: str = "user") -> str:
+    del key
     ensure_seeds(home)
-    path = seed_dir(home) / (SEED_SOUL_NAME if key == "soul" else SEED_USER_NAME)
+    path = seed_dir(home) / SEED_USER_NAME
     try:
         return path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError):
-        return FIRST_MEET_SOUL if key == "soul" else FIRST_MEET_USER
+        return FIRST_MEET_USER
+
+
+def _strip_soul_growth(soul_path: Path) -> bool:
+    """Keep the base SOUL.md intact and remove only the grown section/entries."""
+    if not soul_path.is_file():
+        from hermes_cli.default_soul import DEFAULT_SOUL_MD
+
+        _atomic_write(soul_path, DEFAULT_SOUL_MD + "\n")
+        return True
+    from agent.soul_exam import SOUL_HEADING, _section_bounds
+
+    try:
+        raw = soul_path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        return False
+    lines = raw.splitlines()
+    start, end = _section_bounds(lines)
+    if start < 0:
+        return False
+    kept = lines[:start] + lines[end:]
+    cleaned = "\n".join(kept).rstrip() + "\n"
+    _atomic_write(soul_path, cleaned)
+    return True
 
 
 def _atomic_write(path: Path, text: str) -> None:
@@ -125,7 +134,7 @@ def _backup_files(home: Path) -> list[str]:
     return [
         "SOUL.md", "WRITING.md", "DEEP.md", "profile.yaml",
         "memories/MEMORY.md", "memories/USER.md", "memories/forget.json",
-        f"{FIRST_MEET_DIR}/{SEED_SOUL_NAME}", f"{FIRST_MEET_DIR}/{SEED_USER_NAME}",
+        f"{FIRST_MEET_DIR}/{SEED_USER_NAME}",
     ]
 
 
@@ -374,10 +383,17 @@ def _archive_sessions(home: Path) -> dict[str, Any]:
 
 
 def reset_profile(home: Path | str) -> dict[str, Any]:
-    """New instance: forget the person, return identity to first-meet, keep ability."""
+    """New instance: forget the person, strip grown SOUL entries, keep base SOUL and ability."""
     home = _home(home)
     result = reset_memory(home, target="all", reason="profile_reset")
-    _atomic_write(home / "SOUL.md", _seed_text(home, "soul"))
+    _strip_soul_growth(home / "SOUL.md")
+    stale_seed_soul = seed_dir(home) / "SOUL.md"
+    if stale_seed_soul.exists():
+        stale_seed_soul.unlink(missing_ok=True)
+    candidates_folder = home / "exam" / "candidates"
+    if candidates_folder.is_dir():
+        for cand in candidates_folder.glob("soul-*.md"):
+            cand.unlink(missing_ok=True)
     _clear_profile_identity(home)
     daily = _archive_daily(home)
     sessions = _archive_sessions(home)
@@ -391,6 +407,6 @@ def reset_profile(home: Path | str) -> dict[str, Any]:
 
 
 __all__ = [
-    "FIRST_MEET_SOUL", "FIRST_MEET_USER", "backup_identity", "ensure_seeds",
+    "FIRST_MEET_USER", "backup_identity", "ensure_seeds",
     "reset_memory", "reset_profile", "seed_dir",
 ]

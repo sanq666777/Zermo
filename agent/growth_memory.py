@@ -118,14 +118,44 @@ def write_writing_card(content: str, old_text: str, *, home: Path | None = None)
             "duplicate": result.get("duplicate", False)}
 
 
-def write_personality(content: str, *, home: Path | None = None) -> dict[str, Any]:
+_SOUL_MIN_RECURRENCE = 2
+
+
+def _recurring_in_memory(content: str, *, home: Path) -> bool:
+    """Slow-channel gate: a personality lesson must already recur in memory before entering SOUL."""
+    memories_dir = home / "memories"
+    if not memories_dir.is_dir():
+        return False
+    try:
+        from agent.memory_index import MemoryIndex
+
+        hits = MemoryIndex(memories_dir).recall(content, limit=4, budget_chars=800)
+    except Exception as exc:
+        logger.debug("[soul-gate] memory recurrence check skipped: %s", exc)
+        return False
+    passed = len(hits) >= _SOUL_MIN_RECURRENCE or any(
+        getattr(hit, "use_count", 0) >= 1 for hit in hits
+    )
+    logger.info("[soul-gate] recurring_check home=%s hits=%d passed=%s", home, len(hits), passed)
+    return passed
+
+
+def write_personality(content: str, *, home: Path | None = None,
+                      require_recurring: bool = True) -> dict[str, Any]:
     home = home or _home()
     content = (content or "").strip()
     if not content:
         return {"success": False, "error": "性格成长需要一条具体的成长（content）。"}
     if threat := _scan(content):
         return {"success": False, "error": f"内容被安全扫描拦下：{threat}"}
-    # A soul lesson becomes a dated candidate; the daily exam decides whether it merges.
+    if require_recurring and not _recurring_in_memory(content, home=home):
+        return {
+            "success": False,
+            "deferred_to_memory": True,
+            "error": "这条还只是单次体会，先记进记忆（memory/user/card）；等同类模式在记忆里反复沉淀后再进 SOUL。",
+        }
+    # A settled soul lesson becomes a dated candidate; the daily pass deduplicates,
+    # checks upper-layer rules, merges into SOUL.md, and notifies the user.
     from agent.soul_exam import write_candidate
 
     return write_candidate(content, home=home)

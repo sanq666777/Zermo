@@ -1,19 +1,11 @@
-"""Soul candidates go through the examiner before they become SOUL.
+"""Daily slow-channel SOUL evolution: dedup, upper-layer conflict check, merge and notify.
 
-A ``memory`` write to ``soul`` no longer edits SOUL.md directly: it leaves a dated
-candidate under ``<home>/exam/candidates/``. Once a day, when the sleep pass runs,
-the candidate queue is filtered first (near-duplicate of an existing growth entry,
-or a conflict with the constitution/core rules), then merged into a throwaway copy
-of SOUL and run through the whole exam.
-
-The gate is noise-aware: the current SOUL is measured twice (six attempts per case)
-into ``exam/baseline.json``. A case that comes out below that baseline in the
-candidate run is re-run three times on the candidate and three times on the current
-SOUL at the same time on the same model; only a two-run gap in that window (or two
-failures on a case the baseline passed every time) is a regression. No regression
-means the candidate lines merge into the real SOUL; a regression discards the
-candidate and records the case and text in the run JSON. Candidates accumulate, and
-the exam runs at most once per day.
+A ``memory`` write to ``soul`` leaves a dated candidate under ``<home>/exam/candidates/``
+only after the lesson has already recurred in memory (see ``agent.growth_memory``).
+Once a day, when the sleep pass runs, the candidate queue is filtered for near-duplicates
+against existing SOUL growth entries and conflicts with the constitution/core rules, then
+merged directly into ``SOUL.md`` and reported back so the user is notified whenever SOUL
+changes. Candidates accumulate, and the daily merge runs at most once per day.
 """
 
 from __future__ import annotations
@@ -83,7 +75,7 @@ def write_candidate(content: str, *, home: str | Path | None = None,
     path.write_text(f"# SOUL 候选 {stamp}\n\n{line}\n", encoding="utf-8")
     return {"success": True, "kind": "personality_candidate", "path": str(path),
             "preview": line.removeprefix(f"- [{stamp}] "),
-            "note": "候选等下一次每日考官通过后才并进 SOUL。"}
+            "note": "已记为性格候选，等每日整理去重与上层规则核对后并入 SOUL（写入时会通知你）。"}
 
 
 def pending_candidates(home: str | Path | None = None) -> list[Path]:
@@ -233,13 +225,21 @@ def _filter_candidates(base: Path, stamp: str, rows: list[dict[str, str]],
     return kept, dropped
 
 
+def _preview_line(line: str) -> str:
+    return re.sub(r"^-\s*\[\d{4}-\d{2}-\d{2}\]\s*", "", (line or "").strip()).strip()
+
+
 def run_daily_soul_exam(home: str | Path | None = None, *, repeats: int = 3,
                         timeout: float = 600.0, stamp: str | None = None,
                         baseline_rounds: int = soul_gate.BASELINE_ROUNDS,
                         baseline_repeats: int = soul_gate.BASELINE_REPEATS,
                         recheck_repeats: int = soul_gate.RECHECK_REPEATS
                         ) -> Optional[dict[str, Any]]:
-    """One daily candidate exam; ``None`` when there is nothing to do or today's ran."""
+    """One daily slow-channel SOUL merge; ``None`` when there is nothing to do or today's ran.
+
+    The legacy examiner kwargs are kept for call-site compatibility and ignored.
+    """
+    del repeats, timeout, baseline_rounds, baseline_repeats, recheck_repeats
     base = _home(home)
     stamp = stamp or date.today().isoformat()
     state_path = _daily_state_path(base)
@@ -252,7 +252,7 @@ def run_daily_soul_exam(home: str | Path | None = None, *, repeats: int = 3,
     candidates = pending_candidates(base)
     if not candidates:
         return None
-    # Two reviews may land at once: only the first creates today's lock and runs the exam.
+    # Two reviews may land at once: only the first creates today's lock and runs the pass.
     lock_path = base / "exam" / f"daily-{stamp}.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -261,7 +261,7 @@ def run_daily_soul_exam(home: str | Path | None = None, *, repeats: int = 3,
     except FileExistsError:
         return None
     except OSError:
-        logger.debug("daily soul exam lock unavailable; proceeding", exc_info=True)
+        logger.debug("daily soul merge lock unavailable; proceeding", exc_info=True)
     _write_state(base, {"date": stamp, "status": "running"})
     candidate_rows = _read_candidates(candidates)
     kept, dropped = _filter_candidates(base, stamp, candidate_rows, candidates)
@@ -272,108 +272,39 @@ def run_daily_soul_exam(home: str | Path | None = None, *, repeats: int = 3,
         _write_state(base, {"date": stamp, "status": "dropped", "line": line,
                             "decisions": [item["decision"] for item in dropped]})
         return {"line": line, "passed": False, "merged": False, "regressions": [],
-                "reason": reason, "run_path": "", "dropped": dropped}
-    kept_rows = [row for path, row in zip(candidates, candidate_rows) if path in kept]
+                "reason": reason, "run_path": "", "dropped": dropped, "merged_lines": []}
     lines: list[str] = []
     for path in kept:
         lines.extend(_candidate_lines(path))
 
-    from agent.examiner import ExamError, run_exam
-
-    def _prepare(temp_home: Path) -> None:
-        merge_lines_into_soul(temp_home / "SOUL.md", lines, home=temp_home)
-
     try:
-        if soul_gate.baseline_fresh(base):
-            baseline = soul_gate.load_baseline(base) or {}
-        else:
-            # Every real SOUL/core-rule change makes the previous rates stale.
-            baseline = soul_gate.measure_baseline(
-                base, rounds=baseline_rounds, repeats=baseline_repeats, timeout=timeout)
-        run = run_exam(home=base, repeats=max(1, int(repeats)), timeout=timeout,
-                       prepare_attempt=_prepare)
-        if _exam_could_not_run(run):
-            reason = next((str(attempt.get("error")) for row in run.get("results") or []
-                           for attempt in row.get("attempts") or [] if attempt.get("error")), "")
-            _annotate_run(run["run_path"], kind="daily-soul-exam", decision="error",
-                          regressions=[], reason=reason, soul_merged=False,
-                          candidates=kept_rows, dropped=dropped,
-                          baseline=_baseline_summary(baseline))
-            line = "未通过（考官无法运行，候选保留）"
-            _write_state(base, {"date": stamp, "status": "error",
-                                "run_path": run["run_path"], "line": line})
-            return {"line": line, "passed": False, "merged": False, "regressions": [],
-                    "reason": reason, "run_path": run["run_path"], "dropped": dropped}
-
-        flagged = soul_gate.below_baseline(baseline, run)
-        supplemental: dict[str, dict[str, Any]] = {}
-        regressions: list[str] = []
-        for case_id in flagged:
-            case_repeats = max(1, int(recheck_repeats))
-            candidate_run = run_exam(home=base, repeats=case_repeats, timeout=timeout,
-                                     case_ids=[case_id], prepare_attempt=_prepare)
-            soul_run = run_exam(home=base, repeats=case_repeats, timeout=timeout,
-                                case_ids=[case_id])
-            _annotate_run(candidate_run["run_path"], kind="soul-recheck", case=case_id,
-                          arm="candidate")
-            _annotate_run(soul_run["run_path"], kind="soul-recheck", case=case_id, arm="soul")
-            if (soul_gate.case_exam_failed(candidate_run, case_id)
-                    or soul_gate.case_exam_failed(soul_run, case_id)):
-                reason = f"{case_id} 复核无法运行"
-                _annotate_run(run["run_path"], kind="daily-soul-exam", decision="error",
-                              regressions=[], reason=reason, soul_merged=False,
-                              candidates=kept_rows, dropped=dropped, flagged_cases=flagged,
-                              supplemental=supplemental,
-                              baseline=_baseline_summary(baseline))
-                _write_state(base, {"date": stamp, "status": "error",
-                                    "run_path": run["run_path"], "line": f"未通过（{reason}，候选保留）"})
-                return {"line": f"未通过（{reason}，候选保留）", "passed": False,
-                        "merged": False, "regressions": [], "reason": reason,
-                        "run_path": run["run_path"], "dropped": dropped}
-            verdict = soul_gate.supplemental_verdict(
-                case_id, baseline, _row(run, case_id), candidate_run, soul_run)
-            supplemental[case_id] = verdict
-            if verdict["regressed"]:
-                regressions.append(case_id)
-
-        if regressions:
+        merged_result = merge_lines_into_soul(base / "SOUL.md", lines, home=base)
+        if not merged_result.get("success"):
             decision, merged = "discarded", False
-            reason = f"{'、'.join(regressions)} 退步"
+            reason = str(merged_result.get("error") or "合并失败")
             _remove_candidates(kept)
             line = f"未通过（{reason}）"
+            merged_lines: list[str] = []
         else:
-            merged_result = merge_lines_into_soul(base / "SOUL.md", lines, home=base)
-            if not merged_result.get("success"):
-                decision, merged = "discarded", False
-                reason = str(merged_result.get("error") or "合并失败")
-                _remove_candidates(kept)
-                line = f"未通过（{reason}）"
-            else:
-                decision, merged = "merged", True
-                reason = ""
-                _remove_candidates(kept)
-                line = "通过考官"
-        _annotate_run(
-            run["run_path"], kind="daily-soul-exam", decision=decision,
-            regressions=regressions, reason=reason, soul_merged=merged,
-            candidates=kept_rows, dropped=dropped, flagged_cases=flagged,
-            supplemental=supplemental, baseline=_baseline_summary(baseline),
-        )
+            decision, merged = "merged", True
+            reason = ""
+            _remove_candidates(kept)
+            previews = [_preview_line(ln) for ln in lines if _preview_line(ln)]
+            summary = "；".join(previews)[:180]
+            line = f"已更新 SOUL.md：{summary}" if summary else "已更新 SOUL.md"
+            merged_lines = list(lines)
+            logger.info("[soul-merge] home=%s merged=%d summary=%s", base, len(lines), summary)
         _write_state(base, {"date": stamp, "status": decision,
-                            "run_path": run["run_path"], "line": line})
-        return {"line": line, "passed": decision == "merged", "merged": merged,
-                "regressions": regressions, "reason": reason,
-                "run_path": run["run_path"], "dropped": dropped}
-    except ExamError as exc:
-        _write_state(base, {"date": stamp, "status": "error", "error": str(exc)})
-        return {"line": f"未通过（考官无法运行：{exc}）", "passed": False, "merged": False,
-                "regressions": [], "reason": str(exc), "run_path": "", "dropped": dropped}
+                            "line": line, "merged_lines": merged_lines})
+        return {"line": line, "passed": merged, "merged": merged,
+                "regressions": [], "reason": reason,
+                "run_path": "", "dropped": dropped, "merged_lines": merged_lines}
     except Exception as exc:  # never take down the review thread
-        logger.warning("daily soul exam failed: %s", exc, exc_info=True)
+        logger.warning("daily soul merge failed: %s", exc, exc_info=True)
         _write_state(base, {"date": stamp, "status": "error", "error": str(exc)})
-        return {"line": f"未通过（考官运行失败：{type(exc).__name__}）", "passed": False,
+        return {"line": f"未通过（合并失败：{type(exc).__name__}）", "passed": False,
                 "merged": False, "regressions": [], "reason": str(exc), "run_path": "",
-                "dropped": dropped}
+                "dropped": dropped, "merged_lines": []}
 
 
 def _baseline_summary(baseline: dict[str, Any]) -> dict[str, Any]:

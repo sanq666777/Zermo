@@ -61,17 +61,17 @@ def test_first_meet_seeds_are_written_once():
         from hermes_cli.first_meet import ensure_seeds
 
         paths = ensure_seeds(home)
-        soul = Path(paths["soul"])
+        assert "soul" not in paths
         user = Path(paths["user"])
-        assert soul.is_file() and user.is_file()
-        assert "还没有名字" in soul.read_text(encoding="utf-8")
+        assert user.is_file()
+        assert not (home / "first-meet" / "SOUL.md").exists()
         assert "我还不知道你是谁" in user.read_text(encoding="utf-8")
         for bucket in ("mistakes", "own", "external"):
             assert (home / "examples" / bucket).is_dir()
 
-        soul.write_text("# 我自己的初见\n", encoding="utf-8")
+        user.write_text("# 我自己的初见画像\n", encoding="utf-8")
         ensure_seeds(home)
-        assert soul.read_text(encoding="utf-8") == "# 我自己的初见\n"
+        assert user.read_text(encoding="utf-8") == "# 我自己的初见画像\n"
     finally:
         shutil.rmtree(home, ignore_errors=True)
 
@@ -127,6 +127,11 @@ def test_reset_profile_returns_identity_and_keeps_ability():
         import hermes_cli.first_meet as first_meet
 
         _seed_profile(home)
+        (home / "SOUL.md").write_text(
+            "# Zero\n\n我是 Zero，一个住在机器里的小女孩。\n\n## 长出来的东西\n\n"
+            "- [2026-12-01] 长出来的旧习惯\n",
+            encoding="utf-8",
+        )
         original = first_meet._archive_sessions
         first_meet._archive_sessions = lambda h: {"archived": 2}
         try:
@@ -135,7 +140,8 @@ def test_reset_profile_returns_identity_and_keeps_ability():
             first_meet._archive_sessions = original
 
         soul = (home / "SOUL.md").read_text(encoding="utf-8")
-        assert "我刚醒来" in soul and "我是 Zero" not in soul
+        assert "我是 Zero" in soul
+        assert "长出来的旧习惯" not in soul
         assert not (home / "assets" / "avatar.png").exists()
 
         import hermes_yaml as yaml
@@ -168,7 +174,7 @@ def test_profile_creation_seeds_first_meet():
         # Minimal config so the layout helper can run its best-effort branches.
         _write(home / "config.yaml", "_config_version: 54\n")
         finish_profile_layout(home, no_skills=True, clone_all=False, description=None)
-        assert (home / "first-meet" / "SOUL.md").is_file()
+        assert not (home / "first-meet" / "SOUL.md").exists()
         assert (home / "first-meet" / "USER.md").is_file()
     finally:
         shutil.rmtree(home, ignore_errors=True)

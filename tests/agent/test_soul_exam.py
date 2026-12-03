@@ -91,24 +91,23 @@ def test_a_passing_candidate_is_merged_into_soul(tmp_path, monkeypatch):
     _allow(monkeypatch)
     candidate = soul_exam.write_candidate("被纠正时先接住，不急着解释", home=home)
     assert candidate["success"], candidate
-    seen: dict = {}
-    fake, calls = _fake_exams(home, [{"count-two-chars": (3, 3)}], seen)
-    monkeypatch.setattr(examiner, "run_exam", fake)
+    called = []
+    monkeypatch.setattr(examiner, "run_exam", lambda **kwargs: called.append(kwargs))
 
     result = soul_exam.run_daily_soul_exam(home, stamp="2026-12-01")
 
+    assert called == []
     assert result["passed"] and result["merged"], result
-    assert result["line"] == "通过考官"
-    # The exam saw a throwaway SOUL that already carried the candidate.
-    assert "被纠正时先接住" in seen["temp_soul"]
-    # The real SOUL changed only after the pass, and the candidate queue is clean.
+    assert result["line"].startswith("已更新 SOUL.md：")
+    assert "被纠正时先接住" in result["line"]
+    # The real SOUL changed and the candidate queue is clean.
     real = soul.read_text(encoding="utf-8")
     assert "被纠正时先接住" in real
     assert real.index("## 长出来的东西") < real.index("被纠正时先接住")
     assert soul_exam.pending_candidates(home) == []
-    saved = json.loads(Path(result["run_path"]).read_text(encoding="utf-8"))
-    assert saved["decision"] == "merged" and saved["kind"] == "daily-soul-exam"
-    assert saved["flagged_cases"] == []
+    state = json.loads((home / "exam" / "daily-state.json").read_text(encoding="utf-8"))
+    assert state["status"] == "merged"
+    assert state["merged_lines"]
 
 
 def test_a_conflicting_candidate_is_dropped_before_any_exam(tmp_path, monkeypatch):
@@ -155,87 +154,34 @@ def test_a_duplicate_candidate_is_dropped_without_an_exam(tmp_path, monkeypatch)
     assert soul_exam.pending_candidates(home) == []
 
 
-def test_a_regressing_candidate_is_discarded_and_soul_is_unchanged(tmp_path, monkeypatch):
+def test_a_full_soul_discards_candidate_without_corrupting_file(tmp_path, monkeypatch):
     home = tmp_path / "home"
-    soul = _seed(home)
+    full_growth = "".join(f"- [2026-01-{i:02d}] 第{i}条成长\n" for i in range(1, 16))
+    soul = _seed(home, full_growth)
     before = soul.read_text(encoding="utf-8")
-    _allow(monkeypatch, _baseline(6, 6))
-    soul_exam.write_candidate("回复尽量只给结论，不解释原因", home=home)
-    # Candidate primary 1/3, follow-up 0/3; current SOUL 3/3 in the same window.
-    fake, calls = _fake_exams(home, [
-        {"count-two-chars": (3, 1)},
-        {"count-two-chars": (3, 0)},
-        {"count-two-chars": (3, 3)},
-    ])
-    monkeypatch.setattr(examiner, "run_exam", fake)
+    _allow(monkeypatch)
+    soul_exam.write_candidate("第十六条成长", home=home)
 
     result = soul_exam.run_daily_soul_exam(home, stamp="2026-12-01")
 
     assert not result["passed"] and not result["merged"]
-    assert result["regressions"] == ["count-two-chars"]
-    assert "count-two-chars" in result["line"]
+    assert "已满" in result["line"]
     assert soul.read_text(encoding="utf-8") == before
     assert soul_exam.pending_candidates(home) == []
-    saved = json.loads(Path(result["run_path"]).read_text(encoding="utf-8"))
-    assert saved["decision"] == "discarded"
-    assert saved["regressions"] == ["count-two-chars"]
-    assert saved["supplemental"]["count-two-chars"]["regressed"] is True
-    assert "回复尽量只给结论" in saved["candidates"][0]["text"]
-    assert calls[1]["case_ids"] == ["count-two-chars"]
-    assert "prepare_attempt" in calls[1]
-    assert "prepare_attempt" not in calls[2]
 
 
-def test_a_one_run_gap_is_noise_and_merges(tmp_path, monkeypatch):
+def test_candidates_accumulate_but_the_merge_runs_once_a_day(tmp_path, monkeypatch):
     home = tmp_path / "home"
     soul = _seed(home)
-    _allow(monkeypatch, _baseline(5, 6))
-    soul_exam.write_candidate("动手前先核对用户的字面要求，对不上就先指出。", home=home)
-    fake, _ = _fake_exams(home, [
-        {"count-two-chars": (3, 2)},
-        {"count-two-chars": (3, 2)},
-        {"count-two-chars": (3, 2)},
-    ])
-    monkeypatch.setattr(examiner, "run_exam", fake)
-
-    result = soul_exam.run_daily_soul_exam(home, stamp="2026-12-01")
-
-    assert result["merged"], result
-    assert "动手前先核对" in soul.read_text(encoding="utf-8")
-
-
-def test_two_failures_on_a_perfect_case_regress_even_when_soul_is_noisy(tmp_path, monkeypatch):
-    home = tmp_path / "home"
-    soul = _seed(home)
-    before = soul.read_text(encoding="utf-8")
-    _allow(monkeypatch, _baseline(6, 6))
-    soul_exam.write_candidate("回复尽量只给结论，不解释原因", home=home)
-    # Primary 2/3 + follow-up 2/3 = two failures; SOUL is equally noisy in the window.
-    fake, _ = _fake_exams(home, [
-        {"count-two-chars": (3, 2)},
-        {"count-two-chars": (3, 2)},
-        {"count-two-chars": (3, 2)},
-    ])
-    monkeypatch.setattr(examiner, "run_exam", fake)
-
-    result = soul_exam.run_daily_soul_exam(home, stamp="2026-12-01")
-
-    assert not result["merged"]
-    assert result["regressions"] == ["count-two-chars"]
-    assert soul.read_text(encoding="utf-8") == before
-
-
-def test_candidates_accumulate_but_the_exam_runs_once_a_day(tmp_path, monkeypatch):
-    home = tmp_path / "home"
-    _seed(home)
     _allow(monkeypatch)
     soul_exam.write_candidate("第一条", home=home, stamp="2026-12-01")
-    fake, calls = _fake_exams(home, [{"count-two-chars": (3, 3)}])
-    monkeypatch.setattr(examiner, "run_exam", fake)
+    called = []
+    monkeypatch.setattr(examiner, "run_exam", lambda **kwargs: called.append(kwargs))
     first = soul_exam.run_daily_soul_exam(home, stamp="2026-12-01")
     second = soul_exam.run_daily_soul_exam(home, stamp="2026-12-01")
-    assert first and second is None
-    assert len(calls) == 1
+    assert first and first["merged"] and second is None
+    assert called == []
+    assert "第一条" in soul.read_text(encoding="utf-8")
 
 
 def test_the_daily_verdict_is_one_review_report_line():
@@ -246,34 +192,9 @@ def test_the_daily_verdict_is_one_review_report_line():
         "_safe_print": lambda self, text: printed.append(text),
         "background_review_callback": lambda self, text: reported.append(text),
     })()
-    _publish_growth_line(agent, "性格成长：未通过（count-two-chars 退步）")
-    assert printed == ["性格成长：未通过（count-two-chars 退步）"]
+    _publish_growth_line(agent, "性格成长：已更新 SOUL.md：被纠正时先接住")
+    assert printed == ["性格成长：已更新 SOUL.md：被纠正时先接住"]
     assert reported == printed
-
-
-def test_an_exam_that_cannot_run_keeps_the_candidate(tmp_path, monkeypatch):
-    home = tmp_path / "home"
-    soul = _seed(home)
-    before = soul.read_text(encoding="utf-8")
-    _allow(monkeypatch)
-    soul_exam.write_candidate("被纠正时先接住", home=home, stamp="2026-12-01")
-
-    def broken(**kwargs):
-        path = home / "exam" / "runs" / "broken.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"summary": {"total": 1, "passed": 0, "failed": 1}, "results": [{
-            "id": "count-two-chars", "passed": False,
-            "attempts": [{"passed": False, "checks": [], "error": "超时 600s"}]}],
-            "run_path": str(path)}
-        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-        return payload
-
-    monkeypatch.setattr(examiner, "run_exam", broken)
-    result = soul_exam.run_daily_soul_exam(home, stamp="2026-12-01")
-    assert result is not None and not result["merged"]
-    assert "无法运行" in result["line"]
-    assert soul.read_text(encoding="utf-8") == before
-    assert len(soul_exam.pending_candidates(home)) == 1
 
 
 def test_no_candidates_means_no_exam_and_no_daily_marker(tmp_path, monkeypatch):
@@ -286,31 +207,21 @@ def test_no_candidates_means_no_exam_and_no_daily_marker(tmp_path, monkeypatch):
     assert not (home / "exam" / "daily-state.json").exists()
 
 
-def test_a_stale_baseline_is_measured_before_the_candidate_exam(tmp_path, monkeypatch):
+def test_unknown_precheck_still_merges_without_calling_examiner(tmp_path, monkeypatch):
     home = tmp_path / "home"
-    _seed(home)
-    monkeypatch.setattr(soul_gate, "baseline_fresh", lambda home=None: False)
-    measured: list[dict] = []
-
-    def measure(base, **kwargs):
-        measured.append({"home": base, **kwargs})
-        return _baseline()
-
-    monkeypatch.setattr(soul_gate, "measure_baseline", measure)
+    soul = _seed(home)
     monkeypatch.setattr(soul_gate, "duplicate_entry", lambda text, home=None: None)
     monkeypatch.setattr(soul_gate, "precheck_candidate",
                         lambda text, home=None: {"decision": "unknown", "raw": ""})
-    fake, calls = _fake_exams(home, [{"count-two-chars": (3, 3)}])
-    monkeypatch.setattr(examiner, "run_exam", fake)
+    called = []
+    monkeypatch.setattr(examiner, "run_exam", lambda **kwargs: called.append(kwargs))
     soul_exam.write_candidate("动手前先核对用户的字面要求。", home=home)
 
-    result = soul_exam.run_daily_soul_exam(
-        home, stamp="2026-12-01", baseline_rounds=2, baseline_repeats=3)
+    result = soul_exam.run_daily_soul_exam(home, stamp="2026-12-01")
 
     assert result["merged"], result
-    assert len(measured) == 1
-    assert measured[0]["rounds"] == 2 and measured[0]["repeats"] == 3
-    assert len(calls) == 1  # the candidate exam, after the measurement
+    assert called == []
+    assert "动手前先核对" in soul.read_text(encoding="utf-8")
 
 
 def test_baseline_measurement_aggregates_two_rounds(tmp_path, monkeypatch):

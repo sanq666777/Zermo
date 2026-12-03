@@ -81,17 +81,21 @@ def test_profile_reset_reseeds_identity_and_keeps_ability():
     try:
         profile = _profile(home)
         _add_runtime_memory(profile)
+        (profile / "SOUL.md").write_text(
+            "# TempBot\n\n基础性格。\n\n## 长出来的东西\n\n- [2026-12-01] 长出来的习惯\n",
+            encoding="utf-8",
+        )
         from hermes_cli.first_meet import reset_profile
 
         result = reset_profile(profile)
         assert result["ok"]
         soul = (profile / "SOUL.md").read_text(encoding="utf-8")
-        assert "我刚醒来" in soul
+        assert "基础性格" in soul and "长出来的习惯" not in soul
         assert (profile / "skills" / "trim" / "SKILL.md").is_file()
         assert (profile / "examples" / "own" / "case.md").is_file()
         assert (profile / "DEEP.md").is_file()
         assert "深海" in (profile / "DEEP.md").read_text(encoding="utf-8")
-        assert "还没有名字" in (profile / "first-meet" / "SOUL.md").read_text(encoding="utf-8")
+        assert not (profile / "first-meet" / "SOUL.md").exists()
     finally:
         shutil.rmtree(home, ignore_errors=True)
 

@@ -422,9 +422,10 @@ MEMORY_SCHEMA = {
         "atomically against the final char budget. Task procedures and corrections belong in a "
         "skill (skill_manage), not memory.\n\n"
         "Targets: 'memory' = your notes (environment, conventions, tool quirks); 'user' = the "
-        "shared user profile (who they are, preferences, style); 'soul' = one personality lesson "
-        "candidate a day (duplicates and conflicts with the constitution/core rules are dropped; "
-        "the daily examiner merges the rest into SOUL.md only if no exam case regresses); "
+        "shared user profile (who they are, preferences, style); 'soul' = slow-channel personality "
+        "candidate (max one a day; requires the pattern to already recur in memory; duplicates and "
+        "conflicts with the constitution/core rules are dropped; the daily pass merges the rest "
+        "into SOUL.md and notifies the user); "
         "'card' = an example or mistake card; 'note' = your own shared "
         "notes lane; 'proposal' = propose a shared-rules change for the person to approve."
     ),
