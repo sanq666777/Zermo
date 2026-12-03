@@ -223,6 +223,12 @@ describe('Zero row: recent sessions', () => {
     const labels = [...container.querySelectorAll('button')].map(el => el.textContent || '')
     expect(labels.some(text => text.toLowerCase().includes('new session'))).toBe(true)
     expect(container.querySelectorAll('button[aria-label="Delete"]').length).toBe(2)
+    expect(container.querySelectorAll('button[aria-label="Archive"]').length).toBe(2)
+
+    // Starting a new chat keeps the history open.
+    const newButton = [...container.querySelectorAll('button')].find(el => (el.textContent || '').toLowerCase().includes('new session'))!
+    fireEvent.click(newButton)
+    expect(container.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('true')
   })
 
   it('clicking the row returns to the remembered chat (or a blank one), never the most recent', async () => {

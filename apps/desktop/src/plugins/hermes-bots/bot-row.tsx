@@ -177,6 +177,7 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   const focusedForList = String(useValue(host.state.focusedStoredSessionId) || '')
   const lastSessionForList = `${bot.last_session?.id || ''}:${bot.last_session?.title || ''}`
   const [recentRefresh, setRecentRefresh] = useState(0)
+  const archiveLabel = t.sidebar.row.archive
   const deleteRecentSession = async (sessionId: string) => {
     const viewing = String(host.state.focusedStoredSessionId?.get?.() || '').trim() === sessionId
 
@@ -201,6 +202,29 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
           await new Promise(resolve => window.setTimeout(resolve, 500))
         }
       }
+    }
+
+    setRecentRefresh(value => value + 1)
+  }
+
+  // Archive = soft-hide, messages kept (the same as the 会话 sidebar's archive).
+  const archiveRecentSession = async (sessionId: string) => {
+    const viewing = String(host.state.focusedStoredSessionId?.get?.() || '').trim() === sessionId
+
+    forgetZeroTabSession(sessionId)
+
+    if (viewing) {
+      newBotChat(bot)
+    }
+
+    try {
+      await requestForBot(bot, 'session.archive', {
+        session_id: sessionId,
+        archived: true,
+        profile: backendTargetProfile(botConnectionRoute(bot), bot.name)
+      })
+    } catch (error) {
+      host.notifyError?.(error, archiveLabel)
     }
 
     setRecentRefresh(value => value + 1)
@@ -474,7 +498,8 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
               <button
                 className="flex w-full min-w-0 items-center gap-1 rounded px-1 py-1 text-left text-xs text-(--ui-accent) hover:bg-(--chrome-action-hover)"
                 onClick={() => {
-                  setRecentOpen(false)
+                  // Keep the history open: starting a chat is not a reason to
+                  // throw away the list the person was looking at.
                   newBotSession(bot)
                 }}
                 type="button"
@@ -494,7 +519,7 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
                   <div className="group/recent relative min-w-0" key={session.id}>
                     <button
                       className={cn(
-                        'flex w-full min-w-0 items-center justify-between gap-2 rounded px-1 py-1 pr-6 text-left text-xs hover:bg-(--chrome-action-hover)',
+                        'flex w-full min-w-0 items-center justify-between gap-2 rounded px-1 py-1 pr-12 text-left text-xs hover:bg-(--chrome-action-hover)',
                         viewing && 'bg-(--chrome-action-hover) font-medium'
                       )}
                       onClick={() => {
@@ -508,6 +533,18 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
                           {rowAge(session.lastActive * 1000, t.sidebar.row)}
                         </span>
                       ) : null}
+                    </button>
+                    <button
+                      aria-label={archiveLabel}
+                      className="absolute right-6 top-1/2 hidden size-5 -translate-y-1/2 place-items-center rounded text-(--ui-text-quaternary) hover:bg-(--chrome-action-hover) hover:text-(--ui-text-secondary) group-hover/recent:grid"
+                      onClick={event => {
+                        event.stopPropagation()
+                        void archiveRecentSession(session.id)
+                      }}
+                      title={archiveLabel}
+                      type="button"
+                    >
+                      <Codicon name="archive" size="0.75rem" />
                     </button>
                     <button
                       aria-label={t.common.delete}
