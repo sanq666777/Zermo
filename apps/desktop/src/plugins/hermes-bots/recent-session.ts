@@ -138,7 +138,15 @@ export async function openBotSessionById(
 
     return true
   } catch (error) {
-    host.notifyError?.(error, 'Could not open the recent session')
+    // A newer click or switch took over before this open finished. That is the
+    // person moving on, not a failure: nothing to report.
+    const message = error instanceof Error ? error.message : String(error)
+
+    if (/superseded/i.test(message)) {
+      return false
+    }
+
+    host.notifyError?.(error, '打不开这个对话')
 
     return false
   }

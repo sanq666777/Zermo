@@ -120,10 +120,10 @@ describe('persistAccent', () => {
     act(() => $activeGatewayProfile.set('work'))
     act(() => persistAccent('#e0218a'))
 
+    // Zero fork: one app-wide look — the last pick applies to every profile.
     expect(skinPref.resolve('work')).not.toBe(violet)
-    expect(skinPref.resolve('home')).toBe(violet)
+    expect(skinPref.resolve('home')).toBe(skinPref.resolve('work'))
     expect(resolveTheme(violet)!.accentOf).toBe(nousTheme.name)
     expect(resolveTheme(skinPref.resolve('work'))!.label).toContain('#e0218a')
-    expect(resolveTheme(violet)!.label).toContain('#8a2be2')
   })
 })

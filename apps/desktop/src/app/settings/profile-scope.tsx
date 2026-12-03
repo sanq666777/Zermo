@@ -85,23 +85,8 @@ export function SettingsProfileScope({ className }: { className?: string }) {
           />
         ))}
       </div>
-      {/* Note truth table (override × non-default target, per the store's
-          $settingsScopeEditsNonDefault): non-default target → loud accented
-          note whether or not an override is set (the bot-active misdirect);
-          explicit override onto the default → quiet tertiary note; following
-          the active DEFAULT profile → no note. */}
-      {override !== null || editingNonDefault ? (
-        <p
-          className={cn(
-            'text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height)',
-            editingNonDefault ? 'font-medium text-(--ui-accent)' : 'text-(--ui-text-tertiary)'
-          )}
-          data-scope-loud={editingNonDefault ? 'true' : undefined}
-          role="status"
-        >
-          {scope.editsProfile(selectedName)}
-        </p>
-      ) : null}
+      {/* Zero fork: no "changes apply to X" line under the chips — the highlighted
+          chip already says which bot this page edits. */}
     </div>
   )
 }
@@ -110,27 +95,7 @@ export function SettingsProfileScope({ className }: { className?: string }) {
  *  override and so always edit the app's ACTIVE profile (Local Models — the
  *  managed llama.cpp runtime is machine-scoped). Same string as the selector's
  *  note above; hidden with fewer than two profiles like the selector itself. */
-export function ActiveProfileNote({ className }: { className?: string }) {
-  const { t } = useI18n()
-  const active = useStore($activeGatewayProfile)
-  const profiles = useStore($profiles)
-
-  if (profiles.length < 2) {
-    return null
-  }
-
-  const key = normalizeProfileKey(active)
-  const profile = profiles.find(candidate => normalizeProfileKey(candidate.name) === key)
-
-  return (
-    <p
-      className={cn(
-        'text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)',
-        className
-      )}
-      role="status"
-    >
-      {t.settings.profileScope.editsProfile(profile ? settingsScopeLabel(profile) : key)}
-    </p>
-  )
+export function ActiveProfileNote(_props: { className?: string }) {
+  // Zero fork: the line only repeated which bot is active; the page already shows it.
+  return null
 }

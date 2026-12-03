@@ -261,12 +261,10 @@ export function useStatusbarItems({
       focusedStateStoredId === focusedStoredSessionId ||
       liveCwdSharesFocusLineage)
 
-  const liveCwd = (
-    (liveCwdBelongsToFocus ? focusedStateCwd : '') ||
-    focusedRowCwd ||
-    (primaryFocused ? primaryCwd : '') ||
-    ''
-  ).trim()
+  // The chat's OWN folder: its live runtime cwd, else its stored row. A draft
+  // has neither; it falls back to the primary workspace below.
+  const ownCwd = ((liveCwdBelongsToFocus ? focusedStateCwd : '') || focusedRowCwd || '').trim()
+  const liveCwd = (ownCwd || (primaryFocused ? primaryCwd : '') || '').trim()
 
   // Every bot keeps ONE work folder, picked once and remembered per profile —
   // Zero and every bot created later alike. A bot chat (the ZERO tab) has no
@@ -276,7 +274,9 @@ export function useStatusbarItems({
   )
 
   const botFolder = botsShowing ? rememberedWorkspaceCwdForProfile(focusedProfile) : ''
-  const currentCwd = liveCwd || botFolder
+  // In ZERO a blank chat has no folder of its own yet; the primary workspace is
+  // Hermes's, so it must show (and start in) the bot's folder instead.
+  const currentCwd = botsShowing ? ownCwd || botFolder || liveCwd : liveCwd
 
   // Put the bot chat in its folder: when the live chat runs somewhere else
   // (a fresh bot chat starts in the home folder), move it once per runtime.

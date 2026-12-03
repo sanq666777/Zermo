@@ -29,10 +29,10 @@ describe.each(cases)('per-profile $name', ({ pref, fallback, a, b, junk }) => {
     expect(pref.resolve('work')).toBe(fallback)
   })
 
-  it('keeps each profile on its own value', () => {
+  it('is one app-wide value: the last pick applies to every profile (Zero fork)', () => {
     pref.assign('work', a)
     pref.assign('default', b)
-    expect(pref.resolve('work')).toBe(a)
+    expect(pref.resolve('work')).toBe(b)
     expect(pref.resolve('default')).toBe(b)
   })
 
@@ -56,11 +56,11 @@ describe('named-profile appearance seeds the global fallback (#101216)', () => {
     expect(modePref.resolve('atlas')).toBe('dark')
   })
 
-  it('keeps an explicit per-profile override over the global fallback', () => {
+  it('ignores a stale per-profile override: Hermes and Zero share one look (Zero fork)', () => {
+    window.localStorage.setItem('hermes-desktop-profile-modes-v1', JSON.stringify({ atlas: 'light' }))
     modePref.assign('forge', 'dark')
-    modePref.assign('atlas', 'light')
     expect(modePref.resolve('forge')).toBe('dark')
-    expect(modePref.resolve('atlas')).toBe('light')
+    expect(modePref.resolve('atlas')).toBe('dark')
   })
 
   it('lets a never-themed profile inherit the last named-profile assign', () => {

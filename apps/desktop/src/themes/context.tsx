@@ -98,23 +98,28 @@ const promoteUnanimousLegacy = (record: string, legacy: string): void => {
   }
 }
 
+// Zero fork: Hermes, Zero and every bot are ONE app, so skin and mode are one
+// app-wide value. Per-profile entries made Dark set on Hermes leave Zero light,
+// and booting on the last-used bot's palette before switching to Hermes flashed
+// white-then-dark (or the reverse) on every launch. The `profile` argument is
+// kept so callers are unchanged; it no longer selects a different value.
 const profilePref = <T extends string>(record: string, legacy: string, normalize: (v: string | null) => T) => {
-  const stored = (profile: string): string | null => {
+  const stored = (_profile: string): string | null => {
     promoteUnanimousLegacy(record, legacy)
 
-    return storedStringRecord(record)[profile] ?? storedString(legacy)
+    return storedString(legacy)
   }
 
   return {
     /** The pick as written, un-normalized. */
     stored,
     resolve: (profile: string): T => normalize(stored(profile)),
-    assign: (profile: string, value: T): void => {
-      if (profile === 'default') {
-        persistString(legacy, value)
-      } else {
-        persistStringRecord(record, { ...storedStringRecord(record), [profile]: value })
-        persistString(legacy, value)
+    assign: (_profile: string, value: T): void => {
+      persistString(legacy, value)
+
+      // Drop stale per-profile entries so nothing can resurrect a split look.
+      if (Object.keys(storedStringRecord(record)).length > 0) {
+        persistStringRecord(record, {})
       }
     }
   }

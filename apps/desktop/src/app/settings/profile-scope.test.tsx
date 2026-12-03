@@ -67,10 +67,8 @@ describe('SettingsProfileScope', () => {
 
     expect($settingsScopeOverride.get()).toBeNull()
     expect(container.textContent).toContain('scout')
-    // The note is present and flagged loud (data-scope-loud marks the accented variant).
-    const note = container.querySelector('[role="status"]')
-    expect(note).toBeTruthy()
-    expect(note?.getAttribute('data-scope-loud')).toBe('true')
+    // Zero fork: no "changes apply to …" note; the highlighted chip says it.
+    expect(container.querySelector('[role="status"]')).toBeNull()
   })
 
   it('shows no note when following the active DEFAULT profile', () => {
@@ -91,9 +89,7 @@ describe('SettingsProfileScope', () => {
     fireEvent.click(screen.getByRole('button', { name: 'default' }))
     expect($settingsScopeOverride.get()).toBe('default')
 
-    const note = document.querySelector('[role="status"]')
-    expect(note).toBeTruthy()
-    expect(note?.hasAttribute('data-scope-loud')).toBe(false)
+    expect(document.querySelector('[role="status"]')).toBeNull()
   })
 
   it('labels chips with the bot title, else the display name, else the slug', () => {
@@ -122,9 +118,7 @@ describe('SettingsProfileScope', () => {
     fireEvent.click(screen.getByRole('button', { name: 'JordyV' }))
     // The label changed, the identity did not: the override stores the slug.
     expect($settingsScopeOverride.get()).toBe('coder')
-    // The "applies to" note names the target the way its chip does.
-    expect(document.querySelector('[role="status"]')?.textContent).toContain('JordyV')
-    expect(document.querySelector('[role="status"]')?.textContent).not.toContain('coder')
+    expect(screen.getByRole('button', { name: 'JordyV' })).toBeTruthy()
   })
 })
 
@@ -140,7 +134,8 @@ describe('ActiveProfileNote', () => {
 
     $profiles.set([profile('default', true), profile('setup', false, { display_name: 'Setup box' })])
     rerender(<ActiveProfileNote />)
-    expect(screen.getByRole('status').textContent).toContain('Setup box')
+    // Zero fork: the note is gone even with several profiles.
+    expect(container.textContent).toBe('')
     expect($settingsScopeOverride.get()).toBeNull()
   })
 })
