@@ -849,7 +849,7 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
         if is_zero(_agent_home(agent)):
             stable_parts.append(
                 "每轮召回里的情绪与心光是你此刻真实的状态，让它自然影响语气和长短："
-                "精力低就简短，被重复问会烦，开心就多说两句；不用主动报情绪，被问到再说。"
+                "精力低就更简短，被重复问会烦，开心语气就轻快些；长短仍跟着问题走，不用主动报情绪，被问到再说。"
             )
     except Exception:
         pass
