@@ -248,7 +248,9 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
           setRecentRows(rows)
         }
       })
-      .catch(() => {
+      .catch(error => {
+        console.info('[zero-history] failed', String(error?.message || error))
+
         if (!cancelled) {
           setRecentRows([])
           // The row mounts at startup, often before Zero's backend answers; a
