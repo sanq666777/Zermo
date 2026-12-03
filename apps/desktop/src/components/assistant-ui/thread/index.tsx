@@ -179,7 +179,9 @@ export const Thread = memo(function Thread({
     ? <Intro {...intro} />
     : sessionId
       ? <ChatEmptySlot sessionId={sessionId} fallback={emptyWordmark ? <Wordmark className="mb-1" text={emptyWordmark} /> : undefined} />
-      : null
+      : emptyWordmark
+        ? <Wordmark className="mb-1" text={emptyWordmark} />
+        : null
 
   const emptyPlaceholder = emptyBody ? (
     <div className="flex min-h-0 w-full flex-col items-center justify-center pt-[var(--composer-measured-height)]">

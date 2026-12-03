@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type FakeStateGetter = { get: () => string | null; listen: () => () => undefined }
 
-const { focusedStoredSessionId, focusedSessionProfile, openSession, selectProfile, profileGet } =
+const { focusedStoredSessionId, focusedSessionProfile, newChat, openSession, selectProfile, profileGet } =
   vi.hoisted(() => {
     const state = {
       focusedStoredSessionId: { get: () => null, listen: () => () => undefined } as FakeStateGetter,
@@ -23,6 +23,7 @@ const { focusedStoredSessionId, focusedSessionProfile, openSession, selectProfil
     return {
       focusedStoredSessionId: state.focusedStoredSessionId,
       focusedSessionProfile: state.focusedSessionProfile,
+      newChat: vi.fn(),
       openSession: vi.fn(async () => undefined),
       selectProfile: vi.fn(),
       profileGet: state.profile
@@ -31,6 +32,7 @@ const { focusedStoredSessionId, focusedSessionProfile, openSession, selectProfil
 
 vi.mock('@hermes/plugin-sdk', () => ({
   host: {
+    newChat,
     openSession,
     selectProfile,
     state: {
@@ -112,12 +114,28 @@ describe('the 会话 tab session memory', () => {
     expect(openSession).not.toHaveBeenCalled()
   })
 
-  it('leaves the app state alone when there is no memory and no roster fallback', async () => {
+  it('lands on the Hermes home page when there is no memory', async () => {
     const { restoreSessionsTabSession } = await loadMemory()
 
     await restoreSessionsTabSession()
 
+    // Never the newest listed session (often a scheduled-task chat).
     expect(openSession).not.toHaveBeenCalled()
-    expect(selectProfile).not.toHaveBeenCalled()
+    expect(newChat).toHaveBeenCalledWith('default', {})
+  })
+
+  it('returns to the home page when 会话 was left from the home page', async () => {
+    const { captureSessionsTabSession, restoreSessionsTabSession } = await loadMemory()
+    focusedStoredSessionId.get = () => 'sess-default'
+    captureSessionsTabSession()
+
+    // Later the person went back to the home page (no stored session) and
+    // switched to ZERO from there: the earlier chat must not come back.
+    focusedStoredSessionId.get = () => null
+    captureSessionsTabSession()
+    await restoreSessionsTabSession()
+
+    expect(openSession).not.toHaveBeenCalled()
+    expect(newChat).toHaveBeenCalledWith('default', {})
   })
 })

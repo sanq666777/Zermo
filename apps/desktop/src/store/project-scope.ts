@@ -1,4 +1,4 @@
-import { persistentAtom } from '@/lib/persisted'
+import { Codecs, persistentAtom } from '@/lib/persisted'
 
 // ── Project scope (the "you're inside a project" view, mirroring profile scope)─
 // The sidebar's grouped view is a project switcher: ALL_PROJECTS shows the
@@ -23,4 +23,40 @@ export const $projectScope = persistentAtom<string>(PROJECT_SCOPE_KEY, ALL_PROJE
 
 export function exitProjectScope(): void {
   $projectScope.set(ALL_PROJECTS)
+}
+
+// ── Per-profile memory of the entered project ───────────────────────────────
+// A profile/connection switch must leave the scope (ids are per-backend), but
+// the person's choice is not thrown away: switching Hermes → Zero → Hermes used
+// to drop the work folder they had entered every time. Only explicit choices
+// are recorded (entering a project, or backing out to the list); the forced
+// exit a switch performs is not, so coming back re-enters what was chosen.
+const PROJECT_SCOPE_BY_PROFILE_KEY = 'hermes.desktop.projectScopeByProfile'
+
+export const $projectScopeByProfile = persistentAtom<Record<string, string>>(
+  PROJECT_SCOPE_BY_PROFILE_KEY,
+  {},
+  Codecs.stringRecord
+)
+
+export function rememberProjectScope(profileKey: string, scope: string): void {
+  const key = profileKey.trim()
+
+  if (!key) {
+    return
+  }
+
+  const current = $projectScopeByProfile.get()
+
+  if (current[key] === scope) {
+    return
+  }
+
+  $projectScopeByProfile.set({ ...current, [key]: scope || ALL_PROJECTS })
+}
+
+export function rememberedProjectScope(profileKey: string): string | undefined {
+  const scope = $projectScopeByProfile.get()[profileKey.trim()]
+
+  return scope && scope !== ALL_PROJECTS ? scope : undefined
 }

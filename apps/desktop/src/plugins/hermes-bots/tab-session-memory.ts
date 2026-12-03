@@ -40,6 +40,10 @@ export function captureSessionsTabSession() {
 
   if (snapshot && snapshot.profile === 'default') {
     sessionsTabSession = snapshot
+  } else if (!snapshot) {
+    // Left from the Hermes home page (a fresh draft, no stored session): the
+    // return must land on that home page again, not on a stale earlier chat.
+    sessionsTabSession = null
   }
 }
 
@@ -56,8 +60,8 @@ function isShowing(sessionId: string): boolean {
   return String(host.state?.focusedStoredSessionId?.get?.() || '').trim() === sessionId
 }
 
-/** Re-open the 会话 tab's remembered session. With no memory yet, fall back to
- *  Hermes's newest listed session; with neither, leave the app's own state.
+/** Re-open the 会话 tab's remembered session. With no memory (it was left on
+ *  the home page, or this is the first switch), open Hermes's home page.
  *
  *  The remembered session may have been captured while a bot profile was the
  *  live gateway, so the open must run on the default profile's socket: switch
@@ -68,13 +72,25 @@ export async function restoreSessionsTabSession(): Promise<void> {
   }
 
   const memory = sessionsTabSession
-  const target = memory?.sessionId || defaultProfileRecentSessionId()
 
-  if (!target || isShowing(target)) {
+  // No conversation was open when 会话 was left: land on Hermes's home page.
+  // Falling back to the newest listed session used to drop the person into
+  // whatever ran last — usually a scheduled-task chat that refuses messages.
+  if (!memory) {
+    if (typeof host.newChat === 'function') {
+      host.newChat('default', {})
+    }
+
     return
   }
 
-  const profile = memory?.profile || 'default'
+  const target = memory.sessionId
+
+  if (isShowing(target)) {
+    return
+  }
+
+  const profile = memory.profile || 'default'
 
   if (profile !== 'default' && typeof host.selectProfile === 'function') {
     host.selectProfile('default')

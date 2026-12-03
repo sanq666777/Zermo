@@ -87,7 +87,13 @@ import {
   messagingTotalsKey,
   normalizeProfileKey,
 } from '@/store/profile'
-import { $projectScope, ALL_PROJECTS, exitProjectScope } from '@/store/project-scope'
+import {
+  $projectScope,
+  ALL_PROJECTS,
+  exitProjectScope,
+  rememberedProjectScope,
+  rememberProjectScope
+} from '@/store/project-scope'
 import {
   $activeProjectId,
   $newProjectDropPlacement,
@@ -1188,6 +1194,44 @@ export function ChatSidebar({
     }
   }, [projectScope, projectsActive, enteredProject])
 
+  // Each profile remembers the project (work folder) the person entered. A
+  // profile switch exits the scope because project ids are per-backend; once
+  // the new profile's catalog has loaded, re-enter what was chosen there, so
+  // Hermes ↔ Zero round trips stop resetting the folder to the default one.
+  const projectMemoryKey = profileScope === ALL_PROFILES ? '' : `${activeConnectionId || 'local'}:${profileScope}`
+  const restoredProjectForRef = useRef<null | string>(null)
+
+  // eslint-disable-next-line no-restricted-syntax -- legitimate non-atom ref write (see eslint rule comment)
+  useEffect(() => {
+    if (!projectMemoryKey || !projectsActive || restoredProjectForRef.current === projectMemoryKey) {
+      return
+    }
+
+    restoredProjectForRef.current = projectMemoryKey
+
+    if (projectScope !== ALL_PROJECTS) {
+      return
+    }
+
+    const remembered = rememberedProjectScope(projectMemoryKey)
+    const project = remembered ? agentProjectTree?.find(node => node.id === remembered) : undefined
+
+    if (project) {
+      syncProjectCwd(project)
+      enterProject(project.id)
+    }
+  }, [projectMemoryKey, projectsActive, projectScope, agentProjectTree, syncProjectCwd])
+
+  // Backing out to the project list is an explicit choice too: remember it so
+  // the next return does not re-enter the project.
+  const leaveProjectScope = useCallback(() => {
+    if (projectMemoryKey) {
+      rememberProjectScope(projectMemoryKey, ALL_PROJECTS)
+    }
+
+    exitProjectScope()
+  }, [projectMemoryKey])
+
   // The project overview (drill-in list) vs. the entered project's content.
   const projectOverview = projectsActive && !inProject ? agentProjectTree : undefined
 
@@ -1242,9 +1286,13 @@ export function ChatSidebar({
         syncProjectCwd(project)
       }
 
+      if (projectMemoryKey) {
+        rememberProjectScope(projectMemoryKey, id)
+      }
+
       enterProject(id)
     },
-    [projectModel, syncProjectCwd]
+    [projectModel, syncProjectCwd, projectMemoryKey]
   )
 
   // The section header must name what the section is showing. Grouped mode
@@ -1871,7 +1919,7 @@ export function ChatSidebar({
                         {!enteredProject.isNoProject && (
                           <ProjectMenu
                             isActive={enteredProject.id === activeProjectId}
-                            onExitScope={exitProjectScope}
+                            onExitScope={leaveProjectScope}
                             project={enteredProject}
                             scoped
                           />
@@ -1883,7 +1931,7 @@ export function ChatSidebar({
                               className={HEADER_NAV_BTN}
                               onClick={event => {
                                 event.stopPropagation()
-                                exitProjectScope()
+                                leaveProjectScope()
                               }}
                               size="icon-xs"
                               variant="ghost"
@@ -1956,7 +2004,7 @@ export function ChatSidebar({
                 open={agentsOpen}
                 pinned={false}
                 projectBackRow={
-                  inProject ? <ProjectBackRow label={s.projects.back} onClick={exitProjectScope} /> : undefined
+                  inProject ? <ProjectBackRow label={s.projects.back} onClick={leaveProjectScope} /> : undefined
                 }
                 projectContent={inProject ? enteredProjectContent : undefined}
                 projectOverview={projectOverview}

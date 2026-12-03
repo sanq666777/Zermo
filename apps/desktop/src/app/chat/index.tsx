@@ -45,6 +45,7 @@ import {
   $resumeExhaustedSessionId,
   $sessions,
   getSessionOwnerHint,
+  knownSessionProfile,
   resolveComposerSessionKey,
   sessionMatchesStoredId,
   sessionPinId,
@@ -620,6 +621,20 @@ const ChatViewContent = memo(function ChatViewContent({
   const sessions = useStore($sessions)
   const resumeExhaustedSessionId = useStore($resumeExhaustedSessionId)
 
+  // The empty-session fallback names the chat ON SCREEN, not the gateway: the
+  // ZERO tab can show Zero's chat while the gateway still reports `default`, and
+  // a fallback keyed on the gateway alone stayed off there, leaving a blank page
+  // whenever the bot plugin could not claim the session. Default → HERMES AGENT.
+  const emptySessionProfile = knownSessionProfile(sessions, selectedSessionId) || activeGatewayProfile || 'default'
+
+  const emptyFallbackWordmark =
+    emptySessionProfile === 'default'
+      ? 'HERMES AGENT'
+      : profileLabel(profiles.find(profile => profile.name === emptySessionProfile) ?? {
+          display_name: '',
+          name: emptySessionProfile
+        })
+
   // Durable composer/queue scope (lineage root) so auto-compression tip rotation
   // does not wipe an in-progress draft or orphan /queue entries. For the
   // primary view, the route is authoritative over the store selection — the
@@ -844,7 +859,7 @@ const ChatViewContent = memo(function ChatViewContent({
             cwd={currentCwd}
             gateway={gateway}
             intro={showIntro ? { personality: introPersonality, seed: introSeed, wordmark: introWordmark } : undefined}
-            emptyWordmark={emptyWordmark}
+            emptyWordmark={emptyFallbackWordmark}
             loading={threadLoading}
             onBranchInNewChat={onBranchInNewChat}
             onCancel={haltRun}

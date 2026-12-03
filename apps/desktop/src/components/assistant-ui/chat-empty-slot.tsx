@@ -60,9 +60,21 @@ export const ChatEmptySlot: FC<{ fallback?: ReactNode; sessionId: string }> = ({
       return
     }
 
-    const painted = Array.from(slot.children).some(child => child.childNodes.length > 0)
+    // A contribution can paint late (its roster lands) or stop painting (the
+    // session turns out not to be its chat). Watch the slot itself so the
+    // fallback follows what is actually on screen instead of a mount-time check.
+    const check = () => setClaimed(Array.from(slot.children).some(child => child.childNodes.length > 0))
 
-    setClaimed(painted)
+    check()
+
+    if (typeof MutationObserver !== 'function') {
+      return
+    }
+
+    const observer = new MutationObserver(check)
+    observer.observe(slot, { childList: true, subtree: true })
+
+    return () => observer.disconnect()
   }, [contributions, sessionId])
 
   return (
