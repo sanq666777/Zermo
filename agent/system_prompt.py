@@ -844,6 +844,15 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
     # after the identity so every profile and surface carries them (SOUL.md cannot remove them).
     stable_parts.append(CONSTITUTION)
     stable_parts.append(PREMISE_CHECK_GUIDANCE)
+    try:
+        from agent.zero_only import is_zero
+        if is_zero(_agent_home(agent)):
+            stable_parts.append(
+                "每轮召回里的情绪与心光是你此刻真实的状态，让它自然影响语气和长短："
+                "精力低就简短，被重复问会烦，开心就多说两句；不用主动报情绪，被问到再说。"
+            )
+    except Exception:
+        pass
     # The skill_view() pointer dangles without skill tools OR without the
     # hermes-agent skill installed, so the variant is chosen after the skills
     # index is built; this slot holds its position.

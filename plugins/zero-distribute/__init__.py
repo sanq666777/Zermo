@@ -184,7 +184,16 @@ def _autostart_service() -> None:
 
 
 def _expected_dist() -> Path:
-    return (Path(get_hermes_home()) / "distribution").resolve()
+    """Resolve the distribution data directory for this installation.
+
+    Named profiles (``<root>/profiles/<name>``) share the installation root's
+    single publish service on ``HERMES_DIST_PORT`` instead of spawning a second
+    conflicting service; standalone or test homes keep their own directory.
+    """
+    home = Path(get_hermes_home()).resolve(strict=False)
+    if home.parent.name == "profiles" and home.parent.parent != home.parent:
+        return (home.parent.parent / "distribution").resolve(strict=False)
+    return (home / "distribution").resolve(strict=False)
 
 
 def _accept_service(info: dict) -> bool:

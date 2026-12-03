@@ -665,16 +665,34 @@ def _mirror_turn_to_memory(
 
 
 def _update_mood(agent, user_text, final_response) -> None:
-    """Mood from this turn: the code layer records the numbers; the auxiliary model writes the reason.
-    Silent in test mode; the auxiliary call is best-effort and never blocks the turn."""
+    """Mood from this turn: code layer records numbers immediately; auxiliary reason runs
+    in a background daemon thread with throttling so it never blocks turn completion."""
+    import threading
     from agent import mood
+    from agent.system_prompt import _agent_home
 
-    session_key = str(getattr(agent, "session_id", "") or "")
-    mood.record_turn(None, str(user_text or ""), str(final_response or ""), session_key=session_key or None)
-    try:
-        mood.write_reason(None, str(user_text or ""), str(final_response or ""), session_key=session_key or None)
-    except Exception:
-        pass
+    home = _agent_home(agent)
+    session_key = str(getattr(agent, "session_id", "") or "") or None
+    u_text = str(user_text or "")
+    a_text = str(final_response or "")
+    layer = mood.record_turn(home, u_text, a_text, session_key=session_key)
+    if layer is None:
+        return
+    # Valence changed (correction/praise/apology) or no reason yet -> bypass throttle.
+    force = not layer.get("reason") or abs(float(layer.get("delta") or 0.0)) > 0.0
+    min_interval = 0.0 if force else 300.0
+
+    def _run_reason() -> None:
+        try:
+            mood.write_reason(
+                home, u_text, a_text,
+                session_key=session_key,
+                min_interval_seconds=min_interval,
+            )
+        except Exception:
+            pass
+
+    threading.Thread(target=_run_reason, name="zero-mood-reason", daemon=True).start()
 
 
 def finalize_turn(

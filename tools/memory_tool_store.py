@@ -391,22 +391,17 @@ class MemoryStore:
             heart_light.update(home, query=query, recall_hits=recall_hits)
             # Internal prompts (background review, heartbeats) are not something the master
             # said, so they never become the "正在处理" line.
-            doing = "" if is_internal(query) else " ".join((query or "").split())[:36]
+            doing = "" if is_internal(query) else " ".join((query or "").split())[:28]
             parts = [f"现在：正在处理「{doing}」"] if doing else []
             mood_text = mood.describe(home, session_key=self._session_key())
             if mood_text:
-                parts.append(mood_text)
-                parts.append(
-                    "情绪是你此刻真实的状态，让它自然影响语气和长短：精力低就简短，"
-                    "被重复问会烦，开心就多说两句；不用说出来，被问到再说。"
-                    "默认的你不是平的。"
-                )
+                parts.append(mood_text[:75])
             light = heart_light.describe(home)
             if light:
-                parts.append(light)
+                parts.append(light[:85])
             line = "；".join(parts)
-            if len(line) > 110:
-                line = line[:108] + "…"
+            if len(line) > 220:
+                line = line[:218] + "…"
             logger.info("[now-line] %s", line)
             return line
         except Exception:

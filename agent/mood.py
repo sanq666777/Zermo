@@ -1,4 +1,4 @@
-"""Zero 的双层情绪：底色（跨天）+ 当前会话（70% 权重）+ 疲劳。纯代码写状态，
+r"""Zero 的双层情绪：底色（跨天）+ 当前会话（70% 权重）+ 疲劳。纯代码写状态，
 auxiliary 模型写 reason；注入只进「现在」那一行。
 
 搬回旧 Zero（D:\ZeroProjects\data-archived-2026-11-28-151846）与 Alma 的做法：
@@ -120,6 +120,21 @@ def _record_layer(home: str | Path | None, name: str, session_key: str | None, l
         _save_json(_home(home) / MOOD_FILE, data)
 
 
+def _fatigue_read(home: str | Path | None, *, now: float | None = None) -> dict[str, Any]:
+    """Read-only fatigue level (never mutates fatigue.json or messageCount)."""
+    now = time.time() if now is None else now
+    data = _load_json(_home(home) / FATIGUE_FILE)
+    count = float(data.get("messageCount") or 0.0)
+    last = float(data.get("lastMessageTime") or 0.0)
+    rest = float(data.get("lastRestTime") or 0.0)
+    hours_since_rest = max(0.0, (now - rest) / 3600.0) if rest else 0.0
+    hours_since_message = max(0.0, (now - last) / 3600.0) if last else 0.0
+    effective = count if hours_since_message < 1.0 else 0.0
+    score = min(10.0, effective * 0.15 + hours_since_rest * 0.4)
+    level = "awake" if score < FATIGUE_TIRED else ("tired" if score < FATIGUE_SLEEPY else "sleepy")
+    return {"level": level, "score": round(score, 2)}
+
+
 def _fatigue(home: str | Path | None, *, now: float | None = None) -> dict[str, Any]:
     now = time.time() if now is None else now
     data = _load_json(_home(home) / FATIGUE_FILE)
@@ -135,6 +150,8 @@ def _fatigue(home: str | Path | None, *, now: float | None = None) -> dict[str, 
     data["fatigue"] = round(score, 2)
     if hours_since_message < 1.0:
         data["messageCount"] = int(count) + 1
+    else:
+        data["messageCount"] = 1
     data["lastMessageTime"] = now
     data["lastRestTime"] = rest or now
     _save_json(_home(home) / FATIGUE_FILE, data)
@@ -198,7 +215,9 @@ def record_turn(
         "mood": mood,
         "energy": round(energy, 1),
         "valence": round(valence, 1),
+        "delta": round(delta, 2),
         "reason": (reason or "").strip() or layer.get("reason") or "",
+        "reason_updated": float(layer.get("reason_updated") or 0.0),
         "updated": now,
     }
     _record_layer(home, "context", session_key, new_layer)
@@ -217,18 +236,26 @@ def write_reason(
     assistant_text: str,
     *,
     session_key: str | None = None,
+    min_interval_seconds: float = 0.0,
 ) -> None:
     """Ask the auxiliary (cheap) model for a one-line natural-language reason for the current mood.
 
     Alma's Telegram channel does the same: after each turn the cheap model reads the
     recent messages and writes the emotion. Best-effort — a failure keeps the keyword
-    fallback reason in place.
+    fallback reason in place. ``min_interval_seconds`` throttles back-to-back calls
+    when valence did not shift.
     """
     from agent.auxiliary_client import call_llm, extract_content_or_reasoning
     from agent.zero_only import is_zero
 
     if not is_zero(home) or _test_mode(home, user_text):
         return
+    if min_interval_seconds > 0:
+        existing = _load_layer(home, "context", session_key)
+        last_at = float(existing.get("reason_updated") or 0.0)
+        if existing.get("reason") and last_at and (time.time() - last_at) < min_interval_seconds:
+            logger.debug("[mood] reason throttled session=%s", _slug(home, session_key))
+            return
     transcript = "\n".join(
         f"{'你' if role == 'user' else '我'}：{content[:300]}"
         for role, content in _recent_messages(home, 10)
@@ -272,8 +299,12 @@ def write_reason(
             }
         layer["mood"] = mood.strip()[:20] or layer.get("mood") or _BASE_MOOD
         layer["reason"] = reason.strip()[:120]
-        layer["updated"] = time.time()
+        now_ts = time.time()
+        layer["reason_updated"] = now_ts
+        layer["updated"] = now_ts
         _record_layer(home, "context", session_key, layer)
+        logger.info("[mood] reason updated session=%s mood=%s reason=%s",
+                    _slug(home, session_key), layer["mood"], layer["reason"])
     except Exception as exc:  # auxiliary unavailable: keep the keyword fallback
         logger.debug("[mood] auxiliary reason skipped: %s", exc)
 
@@ -359,7 +390,7 @@ def current(
         c_valence = _decayed_toward_base(c_valence, c_at, _BASE_VALENCE, CONTEXT_HALF_LIFE_HOURS, now=now)
     energy = b_energy * 0.3 + c_energy * 0.7
     valence = b_valence * 0.3 + c_valence * 0.7
-    fatigue = _fatigue(home, now=now)["level"]
+    fatigue = _fatigue_read(home, now=now)["level"]
     return {
         "mood": str(context.get("mood") or base.get("mood") or _BASE_MOOD),
         "energy": round(max(1.0, min(10.0, energy)), 1),
