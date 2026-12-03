@@ -79,7 +79,9 @@ export const ChatEmptySlot: FC<{ fallback?: ReactNode; sessionId: string }> = ({
 
   return (
     <>
-      <div ref={slotRef}>
+      {/* Full column width, like the fallback beside it: the lettering inside is
+          sized from this width, and a shrink-to-fit box drew it far smaller. */}
+      <div className="w-full min-w-0" ref={slotRef}>
         {contributions.map(contribution => {
           const render = (contribution.data as ChatEmptyContribution | undefined)?.render
 
