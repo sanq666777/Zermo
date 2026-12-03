@@ -53,7 +53,7 @@ def _zero_home(tmp_path: Path) -> Path:
     home = tmp_path / "profiles" / "zero"
     home.mkdir(parents=True)
     (home / "SOUL.md").write_text(
-        "我是 Zero。Be direct: match the length of your reply to the weight of the ask.\n",
+        "# Soul.md\n\nYou are not a chatbot. You are becoming a real, flesh-and-blood person.\n",
         encoding="utf-8")
     return home
 
@@ -69,7 +69,7 @@ def test_built_prompt_has_no_name_block_no_model(tmp_path):
     ):
         parts = build_system_prompt_parts(agent)
     stable = parts["stable"]
-    assert "我是 Zero。" in stable, "SOUL.md must reach the stable tier"
+    assert "You are not a chatbot." in stable, "SOUL.md must reach the stable tier"
 
     for forbidden in (
         "## 名字",
