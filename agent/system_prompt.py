@@ -642,39 +642,6 @@ def _identity_parts(agent: Any, ctx_len: Optional[int]) -> tuple[list[str], bool
     return ([_soul_content], True) if _soul_content else ([DEFAULT_AGENT_IDENTITY], False)
 
 
-def _identity_anchor_part(agent: Any) -> list[str]:
-    """Code-owned identity: which bot this is, and that the model is not its name.
-
-    SOUL.md is the person's text and the model's own weights supply a vendor
-    identity (kimi, deepseek, …). This block sits right after SOUL so every
-    profile answers "who are you" as its bot, and "which model" truthfully.
-    """
-    try:
-        home = Path(_agent_home(agent) or get_hermes_home())
-        name = _profile_name_for_home(home)
-        display = name
-        try:
-            meta = (home / "profile.yaml").read_text(encoding="utf-8-sig")
-            match = re.search(r"^display_name:\s*(.+?)\s*$", meta, re.MULTILINE)
-            if match:
-                display = match.group(1).strip().strip("\"'") or display
-        except (OSError, UnicodeDecodeError):
-            pass
-        model = str(getattr(agent, "model", "") or "").strip()
-        lines = ["## 名字"]
-        if name == "default":
-            lines.append("你的名字是 Hermes。")
-        elif name == "zero":
-            lines.append("你的名字是 Zero（主人可以改）。")
-        else:
-            lines.append(f"你的名字是「{display}」。")
-        if model:
-            lines.append(f"你借用的模型是 {model}，那是你用的工具，不是你的名字。")
-        return ["\n".join(lines)]
-    except Exception:
-        return []
-
-
 def _guidance_parts(agent: Any) -> list[str]:
     """Universal + tool-aware + model-gated guidance blocks, each gated by its config.yaml key."""
     parts: list[str] = []
@@ -873,8 +840,6 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
     _ctx_len = _cc_len if isinstance(_cc_len, int) and _cc_len > 0 else None
     # ── Stable tier ────────────────────────────────────────────────
     stable_parts, _soul_loaded = _identity_parts(agent, _ctx_len)
-    # Which bot this is, and that its model is not its name — code-owned, right after SOUL.
-    stable_parts.extend(_identity_anchor_part(agent))
     # The constitution and the premise check are code-owned and unconditional, placed right
     # after the identity so every profile and surface carries them (SOUL.md cannot remove them).
     stable_parts.append(CONSTITUTION)

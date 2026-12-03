@@ -139,9 +139,13 @@ def update(home: str | Path | None = None, *, query: str = "", recall_hits: int 
         from agent import mood as mood_mod
 
         state = mood_mod.current(base, now=now)
-        emotion = abs(float(state.get("valence") or 0.0)) * float(state.get("arousal") or 0.0) * 1.5
+        # mood.current() returns {mood, energy, valence, reason, fatigue, baseline}:
+        # intensity = how far valence sits from neutral, scaled by remaining energy.
+        valence = float(state.get("valence") or 0.0)
+        energy = float(state.get("energy") or 0.0)
+        emotion = abs(valence - 5.0) * (energy / 10.0) * 1.5
         if emotion:
-            deltas["emotion"] = (emotion, f"情绪{state.get('label') or ''}")
+            deltas["emotion"] = (emotion, f"情绪{state.get('mood') or ''}")
     except Exception:
         pass
 

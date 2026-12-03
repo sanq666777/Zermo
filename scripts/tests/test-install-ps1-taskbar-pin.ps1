@@ -31,25 +31,34 @@ function Assert-Equal($expected, $actual, $label) {
     }
 }
 
-function New-FakeTaskBar {
+function New-FakeDirs {
+    # All three writable locations the function touches (Start Menu, Desktop,
+    # TaskBar pin) live under one fake APPDATA/Programs/Desktop root so the test
+    # never writes a real shortcut.
     param([string]$TargetBat)
-    # The code reads APPDATA and joins the Quick Launch subpath onto it, so the
-    # fake APPDATA root must carry that structure.
-    $appdata = Join-Path ([System.IO.Path]::GetTempPath()) ("hermes-appdata-" + [Guid]::NewGuid().ToString('N'))
-    $dir = Join-Path $appdata 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
-    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $root = Join-Path ([System.IO.Path]::GetTempPath()) ("hermes-test-dirs-" + [Guid]::NewGuid().ToString('N'))
+    $programs = Join-Path $root 'Programs'
+    $desktop = Join-Path $root 'Desktop'
+    $taskbar = Join-Path $root 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+    foreach ($d in @($programs, $desktop, $taskbar)) {
+        New-Item -ItemType Directory -Force -Path $d | Out-Null
+    }
     $shell = New-Object -ComObject WScript.Shell
-    $sc = $shell.CreateShortcut((Join-Path $dir 'Hermes.lnk'))
+    $sc = $shell.CreateShortcut((Join-Path $taskbar 'Hermes.lnk'))
     $sc.TargetPath = $TargetBat
-    $sc.WorkingDirectory = $dir
+    $sc.WorkingDirectory = $taskbar
     $sc.IconLocation = "$TargetBat,0"
     $sc.Save()
-    return $appdata
+    return @{ Root = $root; Programs = $programs; Desktop = $desktop; TaskBar = $taskbar }
 }
 
-function Get-PinTarget($appdata) {
+function Get-PinTarget($dirs) {
     $shell = New-Object -ComObject WScript.Shell
-    $lnk = Join-Path $appdata 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Hermes.lnk'
+    return $shell.CreateShortcut((Join-Path $dirs.TaskBar 'Hermes.lnk')).TargetPath
+}
+
+function Get-LnkTarget($lnk) {
+    $shell = New-Object -ComObject WScript.Shell
     return $shell.CreateShortcut($lnk).TargetPath
 }
 
@@ -58,23 +67,26 @@ $exe = Join-Path ([System.IO.Path]::GetTempPath()) ("hermes-test-exe-" + [Guid]:
 New-Item -ItemType File -Force -Path $exe | Out-Null
 
 try {
-    # 1. A start.bat pin is migrated to the exe.
+    # 1. A start.bat pin is migrated to the exe; Start-Menu and Desktop
+    #    shortcuts land in the temp dirs, never the real ones.
     $bat = Join-Path ([System.IO.Path]::GetTempPath()) 'start.bat'
     New-Item -ItemType File -Force -Path $bat | Out-Null
-    $taskbar = New-FakeTaskBar $bat
-    $env:APPDATA = $taskbar
-    New-DesktopShortcuts -TargetExe $exe
-    Assert-Equal $exe (Get-PinTarget $taskbar) 'start.bat pin migrated to the exe'
+    $dirs = New-FakeDirs $bat
+    $env:APPDATA = $dirs.Root
+    New-DesktopShortcuts -TargetExe $exe -ProgramsDir $dirs.Programs -DesktopDir $dirs.Desktop
+    Assert-Equal $exe (Get-PinTarget $dirs) 'start.bat pin migrated to the exe'
+    Assert-Equal $exe (Get-LnkTarget (Join-Path $dirs.Programs 'Hermes.lnk')) 'start menu shortcut in temp dir'
+    Assert-Equal $exe (Get-LnkTarget (Join-Path $dirs.Desktop 'Hermes.lnk')) 'desktop shortcut in temp dir'
 
     # 2. A pin already on the exe is left alone.
-    $taskbar = New-FakeTaskBar $exe
-    $env:APPDATA = $taskbar
-    New-DesktopShortcuts -TargetExe $exe
-    Assert-Equal $exe (Get-PinTarget $taskbar) 'exe pin untouched'
+    $dirs = New-FakeDirs $exe
+    $env:APPDATA = $dirs.Root
+    New-DesktopShortcuts -TargetExe $exe -ProgramsDir $dirs.Programs -DesktopDir $dirs.Desktop
+    Assert-Equal $exe (Get-PinTarget $dirs) 'exe pin untouched'
 } finally {
     Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $bat -Force -ErrorAction SilentlyContinue
-    Get-ChildItem ([System.IO.Path]::GetTempPath()) -Filter 'hermes-taskbar-test-*' -Directory -ErrorAction SilentlyContinue |
+    Get-ChildItem ([System.IO.Path]::GetTempPath()) -Filter 'hermes-test-dirs-*' -Directory -ErrorAction SilentlyContinue |
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
 

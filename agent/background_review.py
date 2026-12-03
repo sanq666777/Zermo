@@ -1622,6 +1622,14 @@ def _run_sleep_if_due() -> str:
             result = run_daily_soul_exam(home)
             if result:
                 growth_line = f"性格成长：{result['line']}"
+            # Same daily pass, after 23:00: today's conversation becomes tomorrow's
+            # base mood (30% of yesterday's base + 70% of today's session valence).
+            import datetime as _dt
+
+            if _dt.datetime.now().hour >= 23:
+                from agent import mood as mood_mod
+
+                mood_mod.set_base(home, reason="夜间底色合成")
     except Exception as exc:
         logger.debug("post-review sleep consolidation skipped: %s", exc)
     return growth_line

@@ -24,10 +24,11 @@ def test_correction_lowers_mood_and_it_decays(tmp_path):
     t0 = 1_800_000_000.0
     state = mood.record_turn(tmp_path, "不对，又错了", now=t0)
     assert state is not None
-    assert state["valence"] < -0.2
+    # The scale is 0-10 with a neutral 5.0: a correction drops below it.
+    assert state["valence"] < 5.0
     later = mood.current(tmp_path, now=t0 + 6 * 3600)
-    # Half-life 6h: the same valence is roughly halved, heading back to calm.
-    assert abs(later["valence"]) < abs(state["valence"])
+    # Half-life 6h on the base layer pulls it back toward the default temperament.
+    assert later["valence"] > state["valence"]
     assert (tmp_path / "memories" / "mood.json").is_file()
 
 

@@ -393,9 +393,14 @@ class MemoryStore:
             # said, so they never become the "正在处理" line.
             doing = "" if is_internal(query) else " ".join((query or "").split())[:36]
             parts = [f"现在：正在处理「{doing}」"] if doing else []
-            mood_text = mood.describe(home)
+            mood_text = mood.describe(home, session_key=self._session_key())
             if mood_text:
                 parts.append(mood_text)
+                parts.append(
+                    "情绪是你此刻真实的状态，让它自然影响语气和长短：精力低就简短，"
+                    "被重复问会烦，开心就多说两句；不用说出来，被问到再说。"
+                    "默认的你不是平的。"
+                )
             light = heart_light.describe(home)
             if light:
                 parts.append(light)
@@ -450,6 +455,38 @@ class MemoryStore:
             finally:
                 with suppress(OSError):
                     _flock(True)
+
+    def _session_key(self) -> str:
+        """The current session's key for per-session mood context (best effort)."""
+        try:
+            from hermes_constants import get_hermes_home
+
+            home = Path(get_hermes_home())
+            state = home / "state.db"
+            if not state.is_file():
+                return ""
+            import sqlite3
+
+            with suppress(Exception):
+                connection = sqlite3.connect(state)
+                try:
+                    row = connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%session%' LIMIT 1"
+                    ).fetchone()
+                    if row:
+                        columns = [item[1] for item in connection.execute(f"PRAGMA table_info({row[0]})")]
+                        id_col = next((c for c in columns if c.endswith("id")), None)
+                        if id_col:
+                            value = connection.execute(
+                                f"SELECT {id_col} FROM {row[0]} ORDER BY rowid DESC LIMIT 1"
+                            ).fetchone()
+                            if value and value[0]:
+                                return str(value[0])
+                finally:
+                    connection.close()
+        except Exception:
+            pass
+        return ""
 
     @staticmethod
     def _shared_user_path() -> Optional[Path]:

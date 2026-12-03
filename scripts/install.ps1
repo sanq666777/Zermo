@@ -1610,7 +1610,16 @@ function Stage-Complete {
 }
 
 function New-DesktopShortcuts {
-    param([Parameter(Mandatory = $true)][string]$TargetExe)
+    param(
+        [Parameter(Mandatory = $true)][string]$TargetExe,
+        # The two shortcut folders; defaults are the real Start-Menu and Desktop.
+        # Tests pass temp dirs so a test run never rewrites the owner's shortcuts.
+        [string]$ProgramsDir = [Environment]::GetFolderPath('Programs'),
+        [string]$DesktopDir = [Environment]::GetFolderPath('Desktop'),
+        # The TaskBar pin root (APPDATA\...\User Pinned\TaskBar); tests pass a
+        # temp APPDATA-rooted dir.
+        [string]$TaskbarRoot = $env:APPDATA
+    )
 
     # Best-effort: a shortcut failure must never fail an otherwise-good install.
     try {
@@ -1632,8 +1641,8 @@ function New-DesktopShortcuts {
         }
 
         $targets = @(
-            (Join-Path ([Environment]::GetFolderPath('Programs')) 'Hermes.lnk'),
-            (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Hermes.lnk')
+            (Join-Path $ProgramsDir 'Hermes.lnk'),
+            (Join-Path $DesktopDir 'Hermes.lnk')
         )
 
         foreach ($lnkPath in $targets) {
@@ -1661,7 +1670,7 @@ function New-DesktopShortcuts {
         # flashes on launch. Migrate those pins to the exe in place — only pins
         # whose target is start.bat are rewritten; pins already on the exe are
         # left alone (the owner's own pin is migrated by hand).
-        $taskbarRoot = Join-Path $env:APPDATA (
+        $taskbarRoot = Join-Path $TaskbarRoot (
             'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar')
         if (Test-Path $taskbarRoot) {
             foreach ($lnkPath in @(Get-ChildItem -LiteralPath $taskbarRoot -Filter 'Hermes*.lnk' -ErrorAction SilentlyContinue)) {

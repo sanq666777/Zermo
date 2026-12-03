@@ -664,11 +664,17 @@ def _mirror_turn_to_memory(
             )
 
 
-def _update_mood(user_text, final_response) -> None:
-    """Short mood from this turn's signals; code only, and silent in test mode."""
+def _update_mood(agent, user_text, final_response) -> None:
+    """Mood from this turn: the code layer records the numbers; the auxiliary model writes the reason.
+    Silent in test mode; the auxiliary call is best-effort and never blocks the turn."""
     from agent import mood
 
-    mood.record_turn(None, str(user_text or ""), str(final_response or ""))
+    session_key = str(getattr(agent, "session_id", "") or "")
+    mood.record_turn(None, str(user_text or ""), str(final_response or ""), session_key=session_key or None)
+    try:
+        mood.write_reason(None, str(user_text or ""), str(final_response or ""), session_key=session_key or None)
+    except Exception:
+        pass
 
 
 def finalize_turn(
@@ -793,7 +799,7 @@ def finalize_turn(
     if not vetoed:
         _guarded_cleanup(
             "mood_update",
-            lambda: _update_mood(original_user_message, final_response),
+            lambda: _update_mood(agent, original_user_message, final_response),
             _cleanup_errors, logger,
         )
 
