@@ -1656,6 +1656,30 @@ function New-DesktopShortcuts {
             }
         }
 
+        # A TaskBar-pinned Hermes*.lnk left over from an earlier install points at
+        # start.bat (the CLI fallback): every click spawns a console window that
+        # flashes on launch. Migrate those pins to the exe in place — only pins
+        # whose target is start.bat are rewritten; pins already on the exe are
+        # left alone (the owner's own pin is migrated by hand).
+        $taskbarRoot = Join-Path $env:APPDATA (
+            'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar')
+        if (Test-Path $taskbarRoot) {
+            foreach ($lnkPath in @(Get-ChildItem -LiteralPath $taskbarRoot -Filter 'Hermes*.lnk' -ErrorAction SilentlyContinue)) {
+                try {
+                    $sc = $shell.CreateShortcut($lnkPath.FullName)
+                    if ($sc.TargetPath -and (Split-Path -Leaf $sc.TargetPath) -ieq 'start.bat') {
+                        $sc.TargetPath = $TargetExe
+                        $sc.WorkingDirectory = $env:USERPROFILE
+                        $sc.IconLocation = $iconLocation
+                        $sc.Save()
+                        Write-Ok "TaskBar pin migrated to the app: $($lnkPath.FullName)"
+                    }
+                } catch {
+                    Write-Warn "Could not migrate TaskBar pin $($lnkPath.FullName) : $($_.Exception.Message)"
+                }
+            }
+        }
+
         # Bust the Windows shell icon cache so the desktop/Start-Menu shortcut
         # repaints with the (possibly newly-stamped) icon instead of a stale
         # cached bitmap. Critical on the --update path: the exe was re-stamped
