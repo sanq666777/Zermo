@@ -55,6 +55,8 @@ vi.mock('./recent-session', () => ({
 
 vi.mock('./roster-actions', () => ({ openRosterBot: vi.fn(async () => true) }))
 
+vi.mock('./canonical-chat', () => ({ resolveExpectHistory: () => true }))
+
 // The captured session lives in a module-private slot; reset the module
 // graph per test so each one starts from an empty memory.
 async function loadMemory() {

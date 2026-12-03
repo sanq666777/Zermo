@@ -12,6 +12,7 @@ import { host, useValue, Wordmark } from '@hermes/plugin-sdk'
 import { avatarColor, botAppearance, BotFace } from './avatar'
 import { isBackfilledFacePng } from './avatar-image'
 import { $botMeta, $lastRoster } from './data'
+import { isZeroBot } from './hidden-bots'
 import { useBots } from './i18n'
 import { displayName } from './labels'
 import { botRosterMeta } from './routing'
@@ -67,6 +68,25 @@ export function BotChatEmpty({ sessionId }: { sessionId: string }) {
 
   if (!bot) {
     return null
+  }
+
+  // Zero is a built-in main bot like Hermes: its empty chat is the same home
+  // page the 会话 tab shows — the big lettering and one line under it, laid out
+  // exactly like the core splash, with no face in the middle. However Zero is
+  // reached (the ZERO tab or the profile picker), it looks the same.
+  if (isZeroBot(bot)) {
+    return (
+      <div
+        className="pointer-events-none flex w-full min-w-0 flex-col items-center justify-center px-0.5 py-6 text-center text-muted-foreground sm:px-6 lg:px-8"
+        data-slot="bot_chat_empty"
+      >
+        <div className="w-full min-w-0">
+          <Wordmark className="mb-1" text={displayName(bot, botRosterMeta(bot, allMeta))} />
+
+          <p className="m-0 text-center leading-normal tracking-tight">{b.bot.chatEmpty}</p>
+        </div>
+      </div>
+    )
   }
 
   // Route-keyed, exactly as the roster row resolves it: metadata is scoped to

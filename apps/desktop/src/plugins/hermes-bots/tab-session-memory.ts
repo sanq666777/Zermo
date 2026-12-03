@@ -11,6 +11,7 @@
 
 import { host } from '@hermes/plugin-sdk'
 
+import { resolveExpectHistory } from './canonical-chat'
 import { $lastRoster, isDefaultBot } from './data'
 import { openBotRecentSession, openBotSessionById } from './recent-session'
 import { openRosterBot } from './roster-actions'
@@ -54,6 +55,27 @@ export function captureZeroTabSession() {
   if (snapshot && snapshot.profile !== 'default') {
     zeroTabSession = snapshot
   }
+}
+
+/** Whether the remembered chat has anything to paint. An EMPTY chat opened as
+ *  "has history" waits for a transcript that never comes and only gives up at
+ *  the hydration timeout (a minute of "still connecting"). Use the roster's
+ *  own count for that session; unknown stays "has history", as before. */
+function rememberedHasHistory(bot: RosterRow, sessionId: string): boolean {
+  const recent = bot.last_session
+
+  if (recent && String(recent.id ?? '') === sessionId) {
+    return resolveExpectHistory(recent)
+  }
+
+  const canonical = bot.canonical_session
+
+  if (canonical && (String(canonical.id ?? '') === sessionId || String(canonical.resolved_id ?? '') === sessionId)) {
+    // The canonical row carries no count; an empty preview means nothing was said yet.
+    return Boolean(String(canonical.preview ?? '').trim())
+  }
+
+  return true
 }
 
 function isShowing(sessionId: string): boolean {
@@ -117,7 +139,7 @@ export async function restoreZeroTabSession(zero: RosterRow): Promise<boolean> {
     : undefined
 
   if (memory && bot && !isShowing(memory.sessionId)) {
-    return openBotSessionById(bot, memory.sessionId, { intent: 'in-place', expectHistory: true })
+    return openBotSessionById(bot, memory.sessionId, { intent: 'in-place', expectHistory: rememberedHasHistory(bot, memory.sessionId) })
   }
 
   if (memory && bot) {
@@ -139,7 +161,7 @@ export async function restoreZeroTabOnStartup(zero: RosterRow): Promise<boolean>
     : undefined
 
   if (memory && bot && !isShowing(memory.sessionId)) {
-    return openBotSessionById(bot, memory.sessionId, { intent: 'in-place', expectHistory: true })
+    return openBotSessionById(bot, memory.sessionId, { intent: 'in-place', expectHistory: rememberedHasHistory(bot, memory.sessionId) })
   }
 
   return openRosterBot(zero)
