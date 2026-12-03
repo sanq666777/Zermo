@@ -63,6 +63,15 @@ interface ThreadProps {
 // props above are all stable across a plain re-render (see the component-map
 // and loadingIndicator memos below), so the only thing that gets through is a
 // genuine change.
+/** The fallback lettering, laid out exactly like the home page's splash (a
+ *  full-width column) so it is the same size as whatever replaces it. */
+function EmptyWordmark({ text }: { text: string }) {
+  return (
+    <div className="w-full min-w-0 px-0.5 py-6 text-center sm:px-6 lg:px-8">
+      <Wordmark className="mb-1" text={text} />
+    </div>
+  )
+}
 export const Thread = memo(function Thread({
   clampToComposer = false,
   cwd = null,
@@ -178,9 +187,9 @@ export const Thread = memo(function Thread({
   const emptyBody = intro
     ? <Intro {...intro} />
     : sessionId
-      ? <ChatEmptySlot sessionId={sessionId} fallback={emptyWordmark ? <Wordmark className="mb-1" text={emptyWordmark} /> : undefined} />
+      ? <ChatEmptySlot sessionId={sessionId} fallback={emptyWordmark ? <EmptyWordmark text={emptyWordmark} /> : undefined} />
       : emptyWordmark
-        ? <Wordmark className="mb-1" text={emptyWordmark} />
+        ? <EmptyWordmark text={emptyWordmark} />
         : null
 
   const emptyPlaceholder = emptyBody ? (
