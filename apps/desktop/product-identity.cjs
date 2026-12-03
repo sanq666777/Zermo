@@ -37,7 +37,10 @@ const light = variant === 'light'
 // userData, com.nousresearch.hermes) even though it is a bundled build; the
 // bundled identity's "Hermes Agent" name is for side-by-side upstream use.
 const zeroPortable = process.env.HERMES_ZERO_PORTABLE_IDENTITY === '1'
-const name = zeroPortable ? variants[''] : variants[store ? 'bundled' : (variant || '')]
+// Zero fork: the portable release ships as Zermo (window title, taskbar, exe).
+const name = zeroPortable
+  ? { display: 'Zermo', kebab: 'zermo', pascal: 'Zermo' }
+  : variants[store ? 'bundled' : (variant || '')]
 
 // The electron-updater feed channel this build PUBLISHES to. A canary
 // tag (canary.YYYYMMDDTHHMMSSZ-vX.Y.Z) writes canary.yml / light-canary.yml;

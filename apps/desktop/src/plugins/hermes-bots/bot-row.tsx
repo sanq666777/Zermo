@@ -186,7 +186,7 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
 
     if (viewing) {
       // A live chat cannot be deleted; step to a blank chat first.
-      newBotChat(bot)
+      newBotSession(bot)
     }
 
     for (let attempt = 0; attempt < 6; attempt += 1) {
@@ -215,7 +215,7 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
     forgetZeroTabSession(sessionId)
 
     if (viewing) {
-      newBotChat(bot)
+      newBotSession(bot)
     }
 
     try {

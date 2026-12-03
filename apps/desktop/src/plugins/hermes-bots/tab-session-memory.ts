@@ -12,7 +12,7 @@
 import { host } from '@hermes/plugin-sdk'
 
 import { resolveExpectHistory } from './canonical-chat'
-import { $lastRoster, isDefaultBot, newBotChat } from './data'
+import { $lastRoster, isDefaultBot, newBotSession } from './data'
 import { openBotSessionById } from './recent-session'
 import type { RosterRow } from './types'
 
@@ -168,7 +168,10 @@ export async function restoreZeroTabSession(zero: RosterRow): Promise<boolean> {
   }
 
   zeroTabSession = null
-  newBotChat(zero)
+  // A draft, like Hermes's new chat: no stored session exists until the first
+  // message. The tab-based bot chat created an empty session row on every entry,
+  // which piled up as "Untitled session" rows in the sidebar.
+  newBotSession(zero)
 
   return true
 }
