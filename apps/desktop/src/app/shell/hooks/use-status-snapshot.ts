@@ -26,6 +26,18 @@ const LOCAL_DOWN_RECHECK_MS = [60_000, 120_000, 300_000]
 // $freeTierStatus is one app-wide atom, not per hook instance.
 let freeTierScope: string | undefined
 
+// Zero fork: the last authoritative readiness verdict per gateway scope. Hermes
+// ↔ Zero is a profile switch, and clearing the verdict on every switch made the
+// status bar flash "后端 检查中" each time even though both backends were already
+// up. A switch now paints the scope's last known verdict at once and re-checks
+// in the background; a scope never answered still starts at "checking".
+const readinessByScope = new Map<string, RuntimeReadinessResult>()
+
+/** Test seam: forget every cached verdict. */
+export function resetReadinessCacheForTests(): void {
+  readinessByScope.clear()
+}
+
 type GatewayRequester = <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>
 
 export function useStatusSnapshot(
@@ -70,6 +82,10 @@ export function useStatusSnapshot(
         resetLocalBackoff()
       }
 
+      if (next !== null && !localDown) {
+        readinessByScope.set(gatewayScope, next)
+      }
+
       setInferenceStatus(next)
     }
 
@@ -79,7 +95,10 @@ export function useStatusSnapshot(
     // can keep gatewayState="open" throughout, so clear the previous source's
     // snapshot and start a fresh scoped request explicitly.
     setStatusSnapshot(null)
-    publishInferenceStatus(null)
+    // Last known verdict for this scope (if any), shown while the fresh check runs.
+    const known = gatewayState === 'open' ? (readinessByScope.get(gatewayScope) ?? null) : null
+    setInferenceStatus(known)
+    readinessAnswered = false
 
     // The free-tier verdict belongs to one profile too. Drop it on a real switch
     // only: a flap on the same scope keeps the last answer (refreshFreeTierStatus).

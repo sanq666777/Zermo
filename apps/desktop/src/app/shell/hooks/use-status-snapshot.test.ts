@@ -15,7 +15,7 @@ import { $currentModel } from '@/store/session'
 
 import { deferred } from '../../../test/deferred'
 
-import { useStatusSnapshot } from './use-status-snapshot'
+import { resetReadinessCacheForTests, useStatusSnapshot } from './use-status-snapshot'
 
 vi.mock('@/hermes', () => ({
   getStatus: vi.fn()
@@ -35,6 +35,7 @@ async function flushAsync() {
 MotionGlobalConfig.skipAnimations = true
 
 beforeEach(() => {
+  resetReadinessCacheForTests()
   vi.useFakeTimers()
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   vi.mocked(getStatus)

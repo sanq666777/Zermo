@@ -55,6 +55,11 @@ export function rememberProjectScope(profileKey: string, scope: string): void {
   $projectScopeByProfile.set({ ...current, [key]: scope || ALL_PROJECTS })
 }
 
+/** True when this profile has any recorded choice, including "the list". */
+export function hasProjectScopeChoice(profileKey: string): boolean {
+  return Object.prototype.hasOwnProperty.call($projectScopeByProfile.get(), profileKey.trim())
+}
+
 export function rememberedProjectScope(profileKey: string): string | undefined {
   const scope = $projectScopeByProfile.get()[profileKey.trim()]
 

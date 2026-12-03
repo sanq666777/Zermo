@@ -91,6 +91,7 @@ import {
   $projectScope,
   ALL_PROJECTS,
   exitProjectScope,
+  hasProjectScopeChoice,
   rememberedProjectScope,
   rememberProjectScope
 } from '@/store/project-scope'
@@ -1213,7 +1214,14 @@ export function ChatSidebar({
       return
     }
 
-    const remembered = rememberedProjectScope(projectMemoryKey)
+    // The pick remembered on this machine, else the profile's own active project
+    // (projects.db, per backend) — so a profile whose pick was never recorded
+    // here, or whose local record was lost, still lands in its work folder.
+    // A recorded "back to the list" is a choice too: only a profile with no
+    // record at all falls back to its active project.
+    const remembered = hasProjectScopeChoice(projectMemoryKey)
+      ? rememberedProjectScope(projectMemoryKey)
+      : activeProjectId || undefined
 
     if (!remembered) {
       restoredProjectForRef.current = projectMemoryKey
@@ -1233,7 +1241,7 @@ export function ChatSidebar({
     restoredProjectForRef.current = projectMemoryKey
     syncProjectCwd(project)
     enterProject(project.id)
-  }, [projectMemoryKey, projectsActive, projectScope, agentProjectTree, syncProjectCwd])
+  }, [projectMemoryKey, projectsActive, projectScope, agentProjectTree, syncProjectCwd, activeProjectId])
 
   // Whatever project is entered on this profile is its choice — including one
   // entered before this memory existed, or restored from the persisted scope.

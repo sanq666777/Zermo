@@ -18,7 +18,7 @@ import {
   setSidebarGrouping
 } from '@/store/layout'
 import { $activeGatewayProfile, $profiles, setShowAllProfiles } from '@/store/profile'
-import { $projectScope, ALL_PROJECTS } from '@/store/project-scope'
+import { $projectScope, $projectScopeByProfile, ALL_PROJECTS } from '@/store/project-scope'
 import { $projectTree } from '@/store/projects'
 import {
   $currentCwd,
@@ -365,11 +365,14 @@ describe('ChatSidebar section labels', () => {
 
   afterEach(() => {
     cleanup()
+    $projectScopeByProfile.set({})
     $projectScope.set(ALL_PROJECTS)
     $projectTree.set([])
     setSidebarAgentsGrouped(false)
     $sessions.set([])
   })
+
+  beforeEach(() => $projectScopeByProfile.set({ 'local:default': ALL_PROJECTS }))
 
   it('labels the section "Projects" when the grouped tree has a real project', () => {
     setSidebarAgentsGrouped(true)
