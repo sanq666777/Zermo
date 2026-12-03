@@ -135,7 +135,18 @@ def message_agent_authorized(agent: Any) -> bool:
 
         # Managed-install check, NOT section non-emptiness: a SOUL.md carrying the
         # legacy protocol text gets an empty section but must still get the tool.
-        return _session_title(agent) == BOT_CHAT_TITLE and is_bot_mode_managed(_agent_home(agent))
+        home = _agent_home(agent)
+        if not is_bot_mode_managed(home):
+            return False
+        if _session_title(agent) == BOT_CHAT_TITLE:
+            return True
+        # Hermes (default) and Zero are the two built-in agents of this install and
+        # work as a pair: either one can hand work to the other from ANY of its own
+        # chats, not only from a Bot Chat. Keyed on the profile home (stable for the
+        # session), so the tool list stays prompt-cache safe.
+        from hermes_constants import profile_name_for_home
+
+        return profile_name_for_home(home) in ("default", "zero")
     except Exception:  # pragma: no cover — must never break a turn
         logger.debug("message_agent_authorized failed", exc_info=True)
         return False

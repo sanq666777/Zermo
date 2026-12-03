@@ -875,9 +875,18 @@ export default {
         host.warmProfile('zero')
       })
 
-      // The app opens on 会话, which is Hermes's workspace. The gateway restores
-      // the profile used last, so quitting from ZERO booted 会话 onto Zero's
-      // backend: an empty session list under a ZERO wordmark. Start Hermes there.
+      // The app always opens on 会话 (Hermes), whatever tab it was closed on.
+      // The layout persists the last active tab, so a window closed on ZERO
+      // came back on ZERO; front 会话 instead. Its visibility listener then runs
+      // the ordinary ZERO → 会话 switch (gateway back to default, home page).
+      if ($sidebarVisible.get() && typeof host.revealPane === 'function') {
+        startupZeroRestorePending = false
+        host.revealPane('sessions')
+      }
+
+      // The gateway restores the profile used last, so quitting from ZERO
+      // booted 会话 onto Zero's backend: an empty session list under a ZERO
+      // wordmark. Start Hermes there.
       if (!$sidebarVisible.get()) {
         const bootProfile = String(host.state?.profile?.get?.() || '').trim().toLowerCase()
 

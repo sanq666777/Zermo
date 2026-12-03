@@ -551,20 +551,27 @@ class SharedMemory:
                 if not _profile_identity(directory):
                     continue
                 rows.append(self._roster_row(directory.name, directory))
-        # Zero 是名册的主机器人，排第一；后端自己的 default（Hermes，会话页那个）
-        # 不是名册成员，不占一行。它仍然是可用的 profile。
-        rows.sort(key=lambda row: (row["id"] != "zero", row["id"].lower()))
+        # Zero 排第一；default 就是 Hermes（会话页那个），和 Zero 一样是这台电脑上的
+        # agent，必须在名册里，否则两边都不知道对方存在、没法互相派活。
+        if _profile_identity(self.root):
+            rows.append(self._roster_row("default", self.root, is_default=True))
+        rows.sort(key=lambda row: (row["id"] != "zero", row["id"] != "default", row["id"].lower()))
         return rows
 
     def _roster_row(self, profile_id: str, directory: Path, *, is_default: bool = False) -> dict[str, Any]:
         meta_text = _read(directory / "profile.yaml", limit=8000)
-        display = _yaml_field(meta_text, "display_name") or _yaml_field(meta_text, "title") or profile_id
+        display = _yaml_field(meta_text, "display_name") or _yaml_field(meta_text, "title") or (
+            "Hermes" if is_default else profile_id)
         purpose = _yaml_field(meta_text, "description")
         if not purpose:
             purpose = "还没有写职责。"
         skills_dir = directory / "skills"
         skills = sorted(p.name for p in skills_dir.iterdir() if (p / "SKILL.md").is_file()) \
             if skills_dir.is_dir() else []
+        if is_default:
+            # The default home's skills/ is the whole installed library, not a
+            # bot's own kit; listing it would flood the roster.
+            skills = []
         packs: list[str] = []
         recipe = self.root / "bot-recipes" / f"{profile_id}.json"
         try:
@@ -583,13 +590,18 @@ class SharedMemory:
             "> 所有机器人共用。想知道谁负责什么就看这里；派活时用下面的 id。",
             "> 这份文件由机器人自动刷新，不要手改。",
             "",
+            "Hermes（id `default`）和 Zero 都是这台电脑上的 agent：同一套爱马仕底座，"
+            "各有自己的灵魂和记忆，平时互相配合。要对方做事就用 `message_agent` 发给它"
+            "（发给 Hermes 写 `hermes`，发给 Zero 写 `zero`）。",
+            "",
         ]
         for row in self.roster_rows():
             skills = "、".join(row["skills"][:8]) or "无"
             if len(row["skills"]) > 8:
                 skills += f" 等 {len(row['skills'])} 项"
             extra = f"；能力包：{'、'.join(row['packs'])}" if row["packs"] else ""
-            lines.append(f"- `{row['id']}` — {row['display_name']} · {row['purpose']}技能：{skills}{extra}。")
+            skill_text = f"技能：{skills}{extra}。" if row["skills"] or extra else ""
+            lines.append(f"- `{row['id']}` — {row['display_name']} · {row['purpose']}{skill_text}")
         return "\n".join(lines) + "\n"
 
     def refresh_roster(self) -> str:

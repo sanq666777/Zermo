@@ -1207,20 +1207,43 @@ export function ChatSidebar({
       return
     }
 
-    restoredProjectForRef.current = projectMemoryKey
-
     if (projectScope !== ALL_PROJECTS) {
+      restoredProjectForRef.current = projectMemoryKey
+
       return
     }
 
     const remembered = rememberedProjectScope(projectMemoryKey)
-    const project = remembered ? agentProjectTree?.find(node => node.id === remembered) : undefined
 
-    if (project) {
-      syncProjectCwd(project)
-      enterProject(project.id)
+    if (!remembered) {
+      restoredProjectForRef.current = projectMemoryKey
+
+      return
     }
+
+    // Right after a switch the tree can still be the OUTGOING profile's — it
+    // refreshes a moment later. Only settle once the remembered project is in
+    // the tree, so a stale first read never drops the person's folder.
+    const project = agentProjectTree?.find(node => node.id === remembered)
+
+    if (!project) {
+      return
+    }
+
+    restoredProjectForRef.current = projectMemoryKey
+    syncProjectCwd(project)
+    enterProject(project.id)
   }, [projectMemoryKey, projectsActive, projectScope, agentProjectTree, syncProjectCwd])
+
+  // Whatever project is entered on this profile is its choice — including one
+  // entered before this memory existed, or restored from the persisted scope.
+  // Only a concrete, present project is recorded; the forced exit a switch
+  // performs (back to ALL_PROJECTS) is not, so it never erases the choice.
+  useEffect(() => {
+    if (projectMemoryKey && projectScope !== ALL_PROJECTS && enteredProject?.id === projectScope) {
+      rememberProjectScope(projectMemoryKey, projectScope)
+    }
+  }, [projectMemoryKey, projectScope, enteredProject])
 
   // Backing out to the project list is an explicit choice too: remember it so
   // the next return does not re-enter the project.

@@ -62,7 +62,8 @@ def test_ensure_seeds_files_and_roster():
         roster = (memory.directory / "BOTS.md").read_text(encoding="utf-8")
         # Zero 排第一；后端自己的 default（爱马仕，会话页那个）不占名册一行。
         assert "`zero`" in roster and "`director`" in roster
-        assert "`default`" not in roster
+        # Hermes (default) is on the roster too, so the two can find and message each other.
+        assert "- `default` — " in roster
         assert roster.index("`zero`") < roster.index("`director`")
         assert "只负责把一场戏拆成成立的空间关系" in roster
         assert "director" in roster and "blocking" in roster
@@ -199,7 +200,7 @@ def test_context_text_has_roster_notes_and_rules_but_not_a_second_profile():
         memory.note("分镜已经排好，等主人确认。", topic="进度")
         text = memory.context_text()
         assert "共享记忆" in text
-        assert "`director`" in text and "`default`" not in text
+        assert "`director`" in text and "- `default` — " in text
         assert "他很在意结果" not in text  # the profile is the prompt's USER block, once
         assert "他很在意结果" in memory.user_prompt_text()
         assert "分镜已经排好" in text
