@@ -862,6 +862,17 @@ export default {
 
       $botsPaneVisible.set(Boolean($sidebarVisible.get()))
       $botChatFocused.set(sessionOwnsWorkspace())
+
+      // The app opens on 会话, which is Hermes's workspace. The gateway restores
+      // the profile used last, so quitting from ZERO booted 会话 onto Zero's
+      // backend: an empty session list under a ZERO wordmark. Start Hermes there.
+      if (!$sidebarVisible.get()) {
+        const bootProfile = String(host.state?.profile?.get?.() || '').trim().toLowerCase()
+
+        if (bootProfile && bootProfile !== 'default' && typeof host.selectProfile === 'function') {
+          host.selectProfile('default')
+        }
+      }
       // A persisted layout can boot directly into Bot Mode. Reconcile now,
       // then once more after the layout mutation finishes.
       syncRoutinesPane()
