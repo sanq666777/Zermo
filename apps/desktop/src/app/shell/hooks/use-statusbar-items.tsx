@@ -1,6 +1,6 @@
 import { gaugeTitle } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router'
 
 import { ConnectionSwitcher } from '@/app/chat/sidebar/connection-switcher'
@@ -63,7 +63,10 @@ import {
   $sessionStartedAt,
   $tileSessionFocusStartedAt,
   $turnStartedAt,
-  idsShareLineage
+  idsShareLineage,
+  knownSessionProfile,
+  rememberedWorkspaceCwdForProfile,
+  rememberWorkspaceCwdForProfile
 } from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
 import { $focusedRuntimeId, $focusedSessionState, $sessionTiles, isSessionRemote } from '@/store/session-states'
@@ -258,12 +261,59 @@ export function useStatusbarItems({
       focusedStateStoredId === focusedStoredSessionId ||
       liveCwdSharesFocusLineage)
 
-  const currentCwd = (
+  const liveCwd = (
     (liveCwdBelongsToFocus ? focusedStateCwd : '') ||
     focusedRowCwd ||
     (primaryFocused ? primaryCwd : '') ||
     ''
   ).trim()
+
+  // Every bot keeps ONE work folder, picked once and remembered per profile —
+  // Zero and every bot created later alike. A bot chat (the ZERO tab) has no
+  // sidebar project to inherit, so it reads its profile's remembered folder.
+  const focusedProfile = useStoreSelector($sessions, sessions =>
+    (knownSessionProfile(sessions, focusedStoredSessionId) || activeGatewayProfile || 'default').trim().toLowerCase()
+  )
+
+  const botFolder = botsShowing ? rememberedWorkspaceCwdForProfile(focusedProfile) : ''
+  const currentCwd = liveCwd || botFolder
+
+  // Put the bot chat in its folder: when the live chat runs somewhere else
+  // (a fresh bot chat starts in the home folder), move it once per runtime.
+  const appliedBotFolderRef = useRef<null | string>(null)
+
+  // eslint-disable-next-line no-restricted-syntax -- legitimate non-atom ref write (see eslint rule comment)
+  useEffect(() => {
+    const runtimeId = primaryFocused ? primaryActiveSessionId : focusedRuntimeId
+
+    if (!botsShowing || !botFolder || !runtimeId || busy) {
+      return
+    }
+
+    const mark = `${runtimeId}:${botFolder}`
+
+    if (appliedBotFolderRef.current === mark) {
+      return
+    }
+
+    appliedBotFolderRef.current = mark
+
+    if (liveCwd !== botFolder) {
+      void changeSessionCwd(botFolder, primaryFocused ? undefined : runtimeId).catch(() => undefined)
+    }
+  }, [botsShowing, botFolder, busy, changeSessionCwd, focusedRuntimeId, liveCwd, primaryActiveSessionId, primaryFocused])
+
+  // A folder picked while a bot chat is on screen becomes that bot's folder.
+  const changeSessionCwdForFocus = useCallback(
+    async (cwd: string, sessionId?: string) => {
+      if (botsShowing) {
+        rememberWorkspaceCwdForProfile(focusedProfile, cwd)
+      }
+
+      await changeSessionCwd(cwd, sessionId)
+    },
+    [botsShowing, changeSessionCwd, focusedProfile]
+  )
 
   // Derive the workspace's project name from the already-cached project tree
   // (backend truth via projects.*), so the status item labels by project without
@@ -272,7 +322,7 @@ export function useStatusbarItems({
   const projectTree = useStore($projectTree)
   const projectName = useMemo(() => projectNameForCwd(currentCwd), [currentCwd, projectTree])
 
-  const changeWorkspaceItem = useChangeWorkspaceItem(changeSessionCwd, currentCwd, busy, {
+  const changeWorkspaceItem = useChangeWorkspaceItem(changeSessionCwdForFocus, currentCwd, busy, {
     focusedRowConnectionId,
     focusedRuntimeId,
     primaryFocused
@@ -503,14 +553,18 @@ export function useStatusbarItems({
         variant: 'action'
       },
       {
-        hidden: !currentCwd,
+        // A bot chat always offers its folder, so one that has none yet can
+        // pick it here instead of the chip being missing.
+        hidden: !currentCwd && !botsShowing,
         icon: <FolderOpen className="size-3" />,
         id: 'workspace-cwd',
         // Prefer the named project; fall back to the cwd leaf. Hover tip uses
         // the shared display formatter (home → ~) so statusbar and branch bar
         // agree on how a path looks.
-        label: projectName || (currentCwd ? pathLeaf(currentCwd) : undefined),
-        menuItems: currentCwd
+        label: projectName || (currentCwd ? pathLeaf(currentCwd) : changeWorkspaceItem.label),
+        menuItems: !currentCwd && botsShowing
+          ? [changeWorkspaceItem]
+          : currentCwd
           ? [
               changeWorkspaceItem,
               {

@@ -361,6 +361,23 @@ function workspaceCwdKey(connection: HermesConnection | null = $connection.get()
 }
 
 export const getRememberedWorkspaceCwd = (): string => storedString(workspaceCwdKey())?.trim() || ''
+
+/** The work folder a LOCAL profile remembers, read without that profile being
+ *  the live gateway. Bot chats open while the gateway may still name another
+ *  profile; they must still land in their own bot's folder. Same key as
+ *  `workspaceCwdKey`, so a folder picked anywhere for a profile is found here. */
+export function rememberedWorkspaceCwdForProfile(profile: string): string {
+  const key = profile.trim().toLowerCase() || 'default'
+
+  return storedString(workspaceCwdKey({ mode: 'local', profile: key } as HermesConnection))?.trim() || ''
+}
+
+/** Record `cwd` as `profile`'s work folder (a deliberate pick). */
+export function rememberWorkspaceCwdForProfile(profile: string, cwd: string): void {
+  const key = profile.trim().toLowerCase() || 'default'
+
+  persistString(workspaceCwdKey({ mode: 'local', profile: key } as HermesConnection), cwd.trim() || null)
+}
 export type NewChatWorkspaceTarget = null | string | undefined
 
 export const getConfiguredDefaultProjectDir = (): string => configuredDefaultProjectDir

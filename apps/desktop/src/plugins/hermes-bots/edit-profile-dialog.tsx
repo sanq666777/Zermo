@@ -27,6 +27,7 @@ import { $botMeta, botSelectionKey, ROSTER_KEY, saveBotMeta } from './data'
 import { labeled } from './dialog-parts'
 import { editedLook, type EditProfileLook } from './edit-profile-look'
 import { useBots } from './i18n'
+import { isZeroBot } from './hidden-bots'
 import { displayName } from './labels'
 import { AdvancedProfileConfig, applyAdvancedConfig, emptyAdvancedState } from './profile-config'
 import { botRosterMeta, requestForBot } from './routing'
@@ -81,7 +82,11 @@ export function EditProfileDialog({ bot, open, onClose }: EditProfileDialogProps
   const [title, setTitle] = useState(openingTitle)
   const [description, setDescription] = useState(bot?.description || '')
   const [busy, setBusy] = useState(false)
-  const [advanced, setAdvanced] = useState(false)
+  // Zero is the built-in main bot, like Hermes: its face and name are fixed and
+  // its role lives in SOUL, so its editor only carries the advanced settings
+  // (model, skills, toolsets, SOUL). Bots the person creates keep everything.
+  const fixedIdentity = bot ? isZeroBot(bot) : false
+  const [advanced, setAdvanced] = useState(fixedIdentity)
   const [adv, setAdv] = useState(emptyAdvancedState())
 
   // Re-seed local state each time a different bot opens the dialog.
@@ -99,7 +104,7 @@ export function EditProfileDialog({ bot, open, onClose }: EditProfileDialogProps
       setOpened(opening)
       setDescription(bot.description || '')
       setBusy(false)
-      setAdvanced(false)
+      setAdvanced(isZeroBot(bot))
       setAdv(emptyAdvancedState())
     }
   }
@@ -206,35 +211,41 @@ export function EditProfileDialog({ bot, open, onClose }: EditProfileDialogProps
           <div className="flex justify-center py-1">
             <BotFace color={avatarColor(color, bot.name)} image={image} name={bot.name} shape={shape} size={64} />
           </div>
-          <AvatarPicker
-            color={color}
-            generateSeed={{
-              name: bot.name,
-              title,
-              description
-            }}
-            image={image}
-            onColor={setColor}
-            onImage={setImage}
-            onShape={setShape}
-            shape={shape}
-          />
-          {labeled(
-            b.editor.title,
-            <Input
-              onChange={event => setTitle(event.target.value)}
-              placeholder={displayName(bot, null)}
-              value={title}
+          {fixedIdentity ? (
+            <p className="m-0 text-center text-sm font-medium">{displayName(bot, null)}</p>
+          ) : (
+            <>
+            <AvatarPicker
+              color={color}
+              generateSeed={{
+                name: bot.name,
+                title,
+                description
+              }}
+              image={image}
+              onColor={setColor}
+              onImage={setImage}
+              onShape={setShape}
+              shape={shape}
             />
-          )}
-          {labeled(
-            b.editor.description,
-            <Textarea
-              className="min-h-16"
-              onChange={event => setDescription(event.target.value)}
-              placeholder={b.bot.helpPromptPlaceholder}
-              value={description}
-            />
+            {labeled(
+              b.editor.title,
+              <Input
+                onChange={event => setTitle(event.target.value)}
+                placeholder={displayName(bot, null)}
+                value={title}
+              />
+            )}
+            {labeled(
+              b.editor.description,
+              <Textarea
+                className="min-h-16"
+                onChange={event => setDescription(event.target.value)}
+                placeholder={b.bot.helpPromptPlaceholder}
+                value={description}
+              />
+            )}
+            </>
           )}
           <Button
             className="flex items-center gap-1 text-xs font-medium text-(--ui-text-tertiary) hover:text-(--ui-text-secondary)"

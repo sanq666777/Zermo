@@ -863,6 +863,18 @@ export default {
       $botsPaneVisible.set(Boolean($sidebarVisible.get()))
       $botChatFocused.set(sessionOwnsWorkspace())
 
+      // Hermes ↔ ZERO is a profile switch. Dial both sockets once the gateway
+      // answers so a switch finds its socket already open instead of waiting
+      // on a fresh connect every time.
+      void waitForGatewayReady().then(ready => {
+        if (!ready || typeof host.warmProfile !== 'function') {
+          return
+        }
+
+        host.warmProfile('default')
+        host.warmProfile('zero')
+      })
+
       // The app opens on 会话, which is Hermes's workspace. The gateway restores
       // the profile used last, so quitting from ZERO booted 会话 onto Zero's
       // backend: an empty session list under a ZERO wordmark. Start Hermes there.
