@@ -700,7 +700,14 @@ export default {
             void restoreZeroTabAfterStartup()
           }
 
-          if (openedFromTitle) {
+          // Any user entry into ZERO must show Zero, not only a press that landed on
+          // the title text: a click on the tab's padding, or a keyboard switch, left
+          // the center on Hermes's empty home page. Skip only when the center is
+          // already some bot's chat.
+          const centerProfile = String(host.state?.focusedSessionProfile?.get?.() || '').trim().toLowerCase()
+          const centerIsHermes = !centerProfile || centerProfile === 'default'
+
+          if (openedFromTitle || (!isStartupRestore && centerIsHermes)) {
             window.setTimeout(() => {
               // Local profile rows on the active gateway also carry
               // sourceScoped; only a remote duplicate must be skipped.
