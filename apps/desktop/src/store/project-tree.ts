@@ -15,3 +15,12 @@ export const $projectTree = atom<SidebarProjectTree[]>([])
  *  old tree until the new one lands; the sidebar uses this to avoid painting the
  *  previous profile's projects (and its work folder) under the new profile. */
 export const $projectTreeProfile = atom<null | string>(null)
+
+/** The last tree each profile served, so switching back paints at once while
+ *  the fresh tree loads (a switch used to sit on an empty skeleton). */
+export const $projectTreeByProfile = atom<Readonly<Record<string, SidebarProjectTree[]>>>({})
+
+export function rememberProjectTree(profile: string): void {
+  $projectTreeProfile.set(profile)
+  $projectTreeByProfile.set({ ...$projectTreeByProfile.get(), [profile]: $projectTree.get() })
+}

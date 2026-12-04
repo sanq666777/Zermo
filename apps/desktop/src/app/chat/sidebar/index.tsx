@@ -111,7 +111,7 @@ import {
   refreshWorktrees,
   scanAndRecordRepos
 } from '@/store/projects'
-import { $projectTreeProfile } from '@/store/project-tree'
+import { $projectTreeByProfile, $projectTreeProfile } from '@/store/project-tree'
 import {
   $prBranchBySession,
   $pullRequestsByBranch,
@@ -512,9 +512,13 @@ export function ChatSidebar({
   const loadedProjectTree = useStore($projectTree)
   const projectTreeProfile = useStore($projectTreeProfile)
   const treeScope = profileScope === ALL_PROFILES ? '__all__' : normalizeProfileKey(profileScope)
+  const projectTreeByProfile = useStore($projectTreeByProfile)
   const projectTree = useMemo(
-    () => (projectTreeProfile === null || projectTreeProfile === treeScope ? loadedProjectTree : []),
-    [loadedProjectTree, projectTreeProfile, treeScope]
+    () =>
+      projectTreeProfile === null || projectTreeProfile === treeScope
+        ? loadedProjectTree
+        : (projectTreeByProfile[treeScope] ?? []),
+    [loadedProjectTree, projectTreeProfile, projectTreeByProfile, treeScope]
   )
   const activeConnectionId = useStore($activeConnectionId)
 
