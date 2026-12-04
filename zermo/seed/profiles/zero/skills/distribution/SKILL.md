@@ -1,6 +1,6 @@
 ---
 name: distribution
-description: "主人要发视频、查账号、登录平台或看发布结果时，用 Hermes 自己的分发工具（不是旧 Zero）。"
+description: "主人要发视频、查账号、登录平台或看发布结果时，用分发工具。"
 version: 1.0.0
 author: Zero
 metadata:
