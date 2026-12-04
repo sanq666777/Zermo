@@ -64,7 +64,7 @@ export function useComposerLanding(
             above: (
               <>
                 <div className="flex justify-center pb-4" data-slot="landing-wing">
-                  <Wing />
+                  <Wing className="!w-[min(18rem,60%)]" />
                 </div>
                 <LandingGreeting target={target} />
               </>
