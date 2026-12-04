@@ -45,6 +45,7 @@ import {
   sessionMatchesStoredId,
   setCurrentCwd,
   setSessions,
+  rememberedWorkspaceCwdForProfile,
   workspaceCwdForNewSession
 } from '@/store/session'
 import {
@@ -68,7 +69,7 @@ export const $projects = atom<ProjectInfo[]>([])
 
 // The atom itself lives in ./project-tree (a leaf); re-exported here so every
 // existing import path keeps working — projects.ts remains its only writer.
-import { $projectTree, rememberProjectTree } from './project-tree'
+import { $projectTree, $projectTreeProfile, rememberProjectTree } from './project-tree'
 export { $projectTree }
 export const $activeProjectId = atom<null | string>(null)
 
@@ -164,6 +165,17 @@ export function goToProject(id: string, options?: { newSession?: boolean }): voi
 // stored cwd is often a home-dir fallback, so every new chat landed there
 // instead of the configured default (#71873, #80213, #77496).
 export function resolveNewSessionCwd(profile?: string): string {
+  const owner = normalizeProfileKey((profile?.trim() || $newChatProfile.get() || $activeGatewayProfile.get()).trim())
+
+  // Zero fork: the sidebar project scope belongs to the profile whose tree is
+  // loaded (the 会话 tab — Hermes). A chat for ANOTHER profile (a ZERO-tab chat)
+  // must not start in Hermes's project; it starts in its own bot's folder.
+  const treeOwner = $projectTreeProfile.get()
+
+  if (treeOwner && treeOwner !== '__all__' && treeOwner !== owner) {
+    return rememberedWorkspaceCwdForProfile(owner) || workspaceCwdForNewSession(owner)
+  }
+
   const scope = $projectScope.get()
 
   // Inside Home, "no folder" is the point: a new chat must stay detached rather
@@ -182,8 +194,6 @@ export function resolveNewSessionCwd(profile?: string): string {
 
   // A tile names its profile before $newChatProfile catches up. The folder
   // belongs to that profile, which on a browser host is its own stored default.
-  const owner = (profile?.trim() || $newChatProfile.get() || $activeGatewayProfile.get()).trim()
-
   return workspaceCwdForNewSession(owner)
 }
 
