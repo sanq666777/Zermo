@@ -4,7 +4,7 @@ import { useI18n } from '@/i18n'
 import { capitalize, normalize } from '@/lib/text'
 
 import introCopyJsonl from './intro-copy.jsonl?raw'
-import { Wordmark } from './wordmark'
+import { Wing } from './wing'
 
 type IntroCopy = {
   headline: string
@@ -149,8 +149,6 @@ function pickCopy(copies: IntroCopy[], seed = 0): IntroCopy {
   return copies[Math.abs(seed) % copies.length] || FALLBACK_COPY[0]
 }
 
-const DEFAULT_WORDMARK = 'HERMES AGENT'
-
 function resolveCopy(personality?: string, seed?: number): IntroCopy {
   const personalityKey = normalizeKey(personality)
 
@@ -161,7 +159,7 @@ function resolveCopy(personality?: string, seed?: number): IntroCopy {
   return pickCopy(copies, seed)
 }
 
-export function Intro({ personality, seed, wordmark }: IntroProps) {
+export function Intro({ personality, seed }: IntroProps) {
   const [mountSeed] = useState(() => Math.floor(Math.random() * 100000))
   const { t } = useI18n()
   const rotationSeed = mountSeed + (seed ?? 0)
@@ -179,7 +177,8 @@ export function Intro({ personality, seed, wordmark }: IntroProps) {
       data-slot="aui_intro"
     >
       <div className="w-full min-w-0">
-        <Wordmark className="mb-1" text={wordmark?.trim() || DEFAULT_WORDMARK} />
+        {/* The official wing mark, the same on every agent's empty chat. */}
+        <Wing className="mb-3" />
 
         <p className="m-0 text-center leading-normal tracking-tight">{body}</p>
       </div>

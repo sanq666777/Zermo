@@ -648,7 +648,9 @@ export function ZeroPublishPage() {
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden bg-(--ui-surface-background)">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-(--ui-stroke-secondary) px-4">
+      {/* Right padding clears the native window controls (minimize/maximize/close),
+          which float over the page in the redesigned shell. */}
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-(--ui-stroke-secondary) pl-4 pr-[calc(var(--titlebar-controls-width,8.5rem)+0.75rem)]">
         <div className="min-w-0">
           <h1 className="text-[0.875rem] font-medium text-foreground">发布中心</h1>
           <p className="truncate text-[0.6875rem] text-(--ui-text-tertiary)">
@@ -688,7 +690,7 @@ export function ZeroPublishPage() {
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 p-4">
+        <div className="mx-auto flex w-full max-w-[min(100%,110rem)] flex-col gap-3 p-4 2xl:px-8">
           {notice && (
             <div
               className={`flex items-start gap-2 rounded-md border px-3 py-2 text-xs ${

@@ -40,7 +40,7 @@ import { settingsScopeLabel } from '../settings/profile-scope'
 
 import { agentProfilesQuery, useAgentDialogs } from './agent-dialogs'
 import { type AgentRouteOwner, agentSettingsKey, type AgentSettingsOwner } from './data'
-import { useDefaultAgent } from './default-agent'
+import { isBuiltInAgent, useDefaultAgent } from './default-agent'
 import { useOverviewActionsCopy } from './overview-actions-copy'
 import { useAgentSettingsEditorCopy } from './settings-copy'
 import { agentSettingsSearch } from './settings-routes'
@@ -202,7 +202,7 @@ export function AgentGeneralSettings({
           description={g.duplicateDescription}
           title={c.duplicate}
         />
-        {!profile.is_default && owner.profile !== 'default' && (
+        {!profile.is_default && !isBuiltInAgent(owner) && (
           <ListRow
             action={
               <Button onClick={() => open({ kind: 'delete', owner, profile })} variant="destructiveOutline">

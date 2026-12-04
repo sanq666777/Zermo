@@ -615,6 +615,17 @@ def _memory_parts(agent: Any) -> list[str]:
             parts.append(shared_block)
     except Exception as exc:
         logger.debug("Could not load shared memory: %s", exc)
+    # Recent conversations in this profile's OWN store, read once at session start:
+    # a new chat usually just means the last one got long, so the agent should pick
+    # up where things were without being reminded. Frozen with the volatile tier.
+    try:
+        from agent.recent_conversations import recent_conversations_block
+        recent_block = recent_conversations_block(_agent_home(agent) or get_hermes_home(),
+                                                  getattr(agent, "session_id", None))
+        if recent_block:
+            parts.append(recent_block)
+    except Exception as exc:
+        logger.debug("Could not load recent conversations: %s", exc)
     # External memory provider system prompt block (additive to built-in). Gated on the same check
     # ``inject_memory_provider_tools`` uses so we never advertise provider tools that the agent's toolset
     # configuration has already gated off (#81014).

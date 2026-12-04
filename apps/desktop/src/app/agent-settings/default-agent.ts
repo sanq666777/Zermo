@@ -20,6 +20,14 @@ export interface DefaultAgentTarget {
   profile: string
 }
 
+/** Zero fork: Hermes (default) and Zero are the two built-in agents of this install —
+ *  equal standing, both labelled default, neither can be deleted. */
+export function isBuiltInAgent(agent: { connectionId?: null | string; profile?: null | string }): boolean {
+  const profile = String(agent.profile ?? '').trim().toLowerCase()
+
+  return (profile === 'default' || profile === 'zero') && agentMachine(agent.connectionId) === agentMachine(LOCAL_CONNECTION_ID)
+}
+
 export function isDefaultAgent(
   agent: DefaultAgentTarget,
   defaultRoute: DesktopProfileRoute | null,

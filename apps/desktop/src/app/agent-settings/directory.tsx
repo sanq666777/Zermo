@@ -25,7 +25,7 @@ import { Panel, PanelEmpty } from '../overlays/panel'
 import { PageHeader } from '../redesign/page-header'
 import { SETTINGS_ROUTE } from '../routes'
 
-import { isDefaultAgent } from './default-agent'
+import { isBuiltInAgent, isDefaultAgent } from './default-agent'
 import { agentMachine } from './landing'
 import { NewAgentButton } from './new-agent-button'
 /** A short roster is scanned, not searched; the field appears once the list outgrows a glance. */
@@ -130,7 +130,7 @@ function AgentRows({ agents, isDefault, selected }: AgentRowsProps) {
         >
           <AgentOrb connectionId={agent.connectionId} profile={agent.profile} size={24} />
           <span className="min-w-0 flex-1 truncate">{agent.label}</span>
-          {isDefault(agent) && <span className="agent-management-default">{t.profiles.defaultBadge}</span>}
+          {(isDefault(agent) || isBuiltInAgent(agent)) && <span className="agent-management-default">{t.profiles.defaultBadge}</span>}
         </PageSidebarRow>
       ))}
     </PageSidebarList>
@@ -176,7 +176,7 @@ function AgentDirectoryGrid({ agents, isDefault }: Omit<AgentRowsProps, 'selecte
     <div className="agent-directory-surface">
       <div className="agent-directory-grid">
         {agents.map(agent => {
-          const defaultAgent = isDefault(agent)
+          const defaultAgent = isDefault(agent) || isBuiltInAgent(agent)
           const subtitle = defaultAgent ? `${t.profiles.defaultBadge} · ${agent.gateway}` : agent.gateway
 
           return (

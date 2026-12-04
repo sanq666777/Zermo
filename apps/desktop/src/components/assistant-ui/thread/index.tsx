@@ -14,7 +14,7 @@ import { type RestoreMessageTarget } from '@/components/assistant-ui/thread/type
 import { UserEditComposer } from '@/components/assistant-ui/thread/user-edit-composer'
 import { UserMessage } from '@/components/assistant-ui/thread/user-message'
 import { Intro, type IntroProps } from '@/components/chat/intro'
-import { Wordmark } from '@/components/chat/wordmark'
+import { Wing } from '@/components/chat/wing'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import type { HermesGateway } from '@/hermes'
 import { useI18n } from '@/i18n'
@@ -67,10 +67,10 @@ interface ThreadProps {
 // genuine change.
 /** The fallback lettering, laid out exactly like the home page's splash (a
  *  full-width column) so it is the same size as whatever replaces it. */
-function EmptyWordmark({ text }: { text: string }) {
+function EmptyWordmark(_props: { text: string }) {
   return (
-    <div className="w-full min-w-0 px-0.5 py-6 text-center sm:px-6 lg:px-8">
-      <Wordmark className="mb-1" text={text} />
+    <div className="flex w-full min-w-0 justify-center px-0.5 py-6 sm:px-6 lg:px-8">
+      <Wing className="mb-3" />
     </div>
   )
 }

@@ -7,7 +7,7 @@
  * says whose it is.
  */
 
-import { host, useValue, Wordmark } from '@hermes/plugin-sdk'
+import { host, useValue, Wing, Wordmark } from '@hermes/plugin-sdk'
 
 import { avatarColor, botAppearance, BotBadge } from './avatar'
 import { isBackfilledFacePng } from './avatar-image'
@@ -92,7 +92,7 @@ export function BotChatEmpty({ sessionId }: { sessionId: string }) {
         data-slot="bot_chat_empty"
       >
         <div className="w-full min-w-0">
-          <Wordmark className="mb-1" text={displayName(bot, botRosterMeta(bot, allMeta))} />
+          <Wing className="mb-3" />
 
           <p className="m-0 text-center leading-normal tracking-tight">{b.bot.chatEmpty}</p>
         </div>

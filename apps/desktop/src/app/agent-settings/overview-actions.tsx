@@ -23,7 +23,7 @@ import { useHiddenAgentCopy } from '../chat/sidebar/hidden-agent-copy'
 import { useAgentDialogs } from './agent-dialogs'
 import { useAgentSettingsCopy } from './copy'
 import type { AgentRouteOwner } from './data'
-import { useDefaultAgent } from './default-agent'
+import { isBuiltInAgent, useDefaultAgent } from './default-agent'
 import { useOverviewActionsCopy } from './overview-actions-copy'
 import { useAgentSettingsEditorCopy } from './settings-copy'
 
@@ -127,7 +127,7 @@ export function AgentOverviewActions({ owner, profile }: AgentOverviewActionsPro
             <Codicon name="copy" />
             <span>{c.copyPath}</span>
           </DropdownMenuItem>
-          {profile && !profile.is_default && owner.profile !== 'default' && (
+          {profile && !profile.is_default && !isBuiltInAgent(owner) && (
             <DropdownMenuItem onSelect={() => open({ kind: 'delete', owner, profile })} variant="destructive">
               <Codicon name="trash" />
               <span>{general.deleteTitle}…</span>
