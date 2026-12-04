@@ -189,6 +189,9 @@ def tui_usage(stats: dict) -> dict:
     prompt_total, cache_read = stats.get("prompt_tokens") or 0, stats.get("cache_read_tokens") or 0
     if prompt_total > 0 and cache_read > 0:
         usage["cache_hit_pct"] = max(0, min(100, round(cache_read / prompt_total * 100)))
+    # Zero fork: raw cache counters, so the composer's per-turn usage line can subtract turn starts.
+    usage["cache_read"] = cache_read
+    usage["cache_write"] = stats.get("cache_write_tokens") or 0
     for key, source_key in (("avg_latency_s", "avg_latency_s"), ("avg_tps", "tokens_per_s")):
         if isinstance(stats.get(source_key), (int, float)):
             usage[key] = round(float(stats[source_key]), 1)

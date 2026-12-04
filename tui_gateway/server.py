@@ -1295,6 +1295,9 @@ def _get_usage(agent) -> dict:
         _cache_read = int(getattr(agent, "session_cache_read_tokens", 0) or 0)
         if _prompt_total > 0 and _cache_read > 0:
             usage["cache_hit_pct"] = max(0, min(100, round(_cache_read / _prompt_total * 100)))
+        # Zero fork: raw cache counters for the composer's per-turn usage line.
+        usage["cache_read"] = _cache_read
+        usage["cache_write"] = int(getattr(agent, "session_cache_write_tokens", 0) or 0)
     with contextlib.suppress(Exception):  # a status-bar readout must never break usage reporting
         _lhist = list(getattr(agent, "_api_latency_history", []) or [])
         _ohist = list(getattr(agent, "_api_output_history", []) or [])
