@@ -53,7 +53,21 @@ const RAIL_PRELOADS = Object.values(RAIL_PAGE_PRELOADS).flat()
 
 /** Warm one rail destination now (the pointer is on its button, or focus is), so a click that lands
  *  before the idle warm-up reached it still paints its page at once. */
+const lastRailPreload = new Map<string, number>()
+const RAIL_PRELOAD_INTERVAL_MS = 60_000
+
 export function preloadRailPage(area: string): void {
+  // Zero fork: each hover used to re-read the page's data (the Library re-indexed every
+  // transcript), so moving the pointer back onto an open page's button flashed it. Warm
+  // once a minute per destination; a click still loads whatever the page needs.
+  const now = Date.now()
+
+  if (now - (lastRailPreload.get(area) ?? 0) < RAIL_PRELOAD_INTERVAL_MS) {
+    return
+  }
+
+  lastRailPreload.set(area, now)
+
   for (const run of RAIL_PAGE_PRELOADS[area] ?? []) {
     // A failed warm-up is not an error: the click that needs the page loads it again.
     run().catch(() => undefined)

@@ -2,6 +2,7 @@ import { useStore } from '@nanostores/react'
 import { type ReactNode, useMemo } from 'react'
 
 import { LandingGreeting } from '@/app/discovery/starter-ideas'
+import { Wing } from '@/components/chat/wing'
 import { $introHoldsThread } from '@/components/onboarding/first-run/intro'
 import { useStoreSelector } from '@/lib/use-session-slice'
 import { $introView } from '@/store/onboarding-intro'
@@ -55,7 +56,21 @@ export function useComposerLanding(
   const landing = centered && primary
 
   const around = useMemo(
-    () => (landing ? { above: <LandingGreeting target={target} /> } : undefined),
+    () =>
+      landing
+        ? {
+            // Zero fork: the wing mark sits on the landing itself, tied to the
+            // composer, so typing (which keeps the landing) never redraws it.
+            above: (
+              <>
+                <div className="flex justify-center pb-4" data-slot="landing-wing">
+                  <Wing />
+                </div>
+                <LandingGreeting target={target} />
+              </>
+            )
+          }
+        : undefined,
     [landing, target]
   )
 
