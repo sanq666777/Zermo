@@ -1,0 +1,21 @@
+# Zero 默认机器人的种子配置。
+# 这里只放可公开的能力开关；模型、账号、密钥由每个人首次启动时自己填。
+_config_version: 54
+display:
+  # 界面和后台提示（含回顾摘要）统一走中文；模型回复仍跟随对话语言。
+  language: zh
+updates:
+  check: false
+plugins:
+  enabled:
+    - zero-distribute
+    - qqbot
+    - weixin
+  auto_update_check_hours: 0
+  auto_apply: false
+  disabled: []
+
+delegation:
+  max_concurrent_children: 4
+  max_spawn_depth: 2
+  orchestrator_enabled: true

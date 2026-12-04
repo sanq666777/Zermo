@@ -1,0 +1,48 @@
+{
+  "jobs": [
+    {
+      "id": "42cc87262eaf",
+      "name": "zero-heartbeat",
+      "prompt": "这是 Zero 的心跳。先看心光照到了什么、MEMORY 里 kind=event 的日期、shared/USER 的常驻地和兴趣，再判断有没有值得主动告诉主人的事。如果探针给了 [nearby] 附近活动，先核实来源（标题、摘要、链接对得上），确认是真事才记一条 kind=event，正文写清活动、时间、地点并带上来源 URL；拿不准就不报。有就说清楚是什么、来源在哪；没有就只回 [SILENT]，不要发消息。同一件事只提醒一次；23:00–8:00 攒到早上再说，紧急的除外。只提醒，不替主人报名、付款或发布。",
+      "skills": [],
+      "skill": null,
+      "model": null,
+      "provider": null,
+      "base_url": null,
+      "script": "heartbeat_gate.py",
+      "no_agent": false,
+      "monitor_script": "heartbeat_probe.py",
+      "monitor_url": null,
+      "monitor_state": null,
+      "context_from": null,
+      "schedule": {
+        "kind": "cron",
+        "expr": "0 8,11,14,17,20,23 * * *",
+        "display": "0 8,11,14,17,20,23 * * *"
+      },
+      "schedule_display": "0 8,11,14,17,20,23 * * *",
+      "repeat": {
+        "times": null,
+        "completed": 0
+      },
+      "enabled": true,
+      "state": "scheduled",
+      "paused_at": null,
+      "paused_reason": null,
+      "created_at": "2026-12-01T13:02:31.237437+08:00",
+      "next_run_at": "2026-12-01T14:00:00+08:00",
+      "last_run_at": null,
+      "last_status": null,
+      "last_error": null,
+      "last_delivery_error": null,
+      "last_delivery_unverified": null,
+      "last_failure": null,
+      "failure_streak": 0,
+      "deliver": "local",
+      "origin": null,
+      "enabled_toolsets": null,
+      "workdir": null
+    }
+  ],
+  "updated_at": "2026-12-01T13:02:31.267412+08:00"
+}
