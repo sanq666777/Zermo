@@ -56,8 +56,6 @@ export type BotsMessages = {
     newerGateway: string
     emptySkillsHint: string
     defaultToolsHint: string
-    catalog: string
-    catalogInstalled: string
     mcpHint: string
     creating: string
     createBot: string
@@ -201,6 +199,10 @@ export type BotsMessages = {
     openUnreachableMessage: string
     openChatFailedTitle: (botName: string) => string
     openChatFailedMessage: string
+    /** One-line reasons a redesign agent row's failed open states in the toast body. */
+    openReasonParked: (botName: string) => string
+    openReasonUnreachable: string
+    openReasonTimeout: (botName: string) => string
     openGateways: string
     /** Shown while an open waits for the gateway socket to come up. */
     connectingGateway: string
@@ -308,21 +310,6 @@ export type BotsMessages = {
   }
   /** Skills hub + MCP setup surfaces embedded in the bot editor. */
   tools: {
-    addServerFailed: string
-    noTarget: string
-    setKeyFailed: (name: string) => string
-    configured: (name: string) => string
-    authenticated: (name: string) => string
-    testFailed: string
-    completeSignIn: string
-    needsSetup: (name: string) => string
-    setUpDone: string
-    saveTest: string
-    authorizing: string
-    working: string
-    setupFailed: string
-    signIn: string
-    setUp: string
     filterSkills: string
     noMcpServers: string
   }
@@ -354,6 +341,9 @@ export type BotsMessages = {
     portalWatching: string
     portalYouControl: string
     portalOtherControls: string
+    holderAgent: string
+    holderYou: string
+    holderViewer: string
     portalStopped: string
     portalNotInstalled: string
     portalUnsupported: string

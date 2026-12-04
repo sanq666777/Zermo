@@ -46,6 +46,10 @@ async function importHost(webapp: boolean) {
       import('@/store/profile-rail-prefs')
     ])
 
+  // Static imports would bind the pre-reset store, not this host's fresh module graph.
+  const { $shellChoice } = await import('@/store/shell-variant')
+  $shellChoice.set(false)
+
   return { $layoutTree, ChatSidebar, group, prefs, SidebarProvider, useStatusbarItems }
 }
 

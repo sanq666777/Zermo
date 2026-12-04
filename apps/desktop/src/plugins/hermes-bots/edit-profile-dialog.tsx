@@ -21,8 +21,8 @@ import {
 } from '@hermes/plugin-sdk'
 import { useState } from 'react'
 
-import { avatarColor, botAppearance, BotFace } from './avatar'
-import { AvatarPicker } from './avatar-picker'
+import { botAppearance } from './avatar'
+import { AvatarEditorPreview, AvatarPicker } from './avatar-picker'
 import { $botMeta, botSelectionKey, ROSTER_KEY, saveBotMeta } from './data'
 import { labeled } from './dialog-parts'
 import { editedLook, type EditProfileLook } from './edit-profile-look'
@@ -209,7 +209,7 @@ export function EditProfileDialog({ bot, open, onClose }: EditProfileDialogProps
         </DialogHeader>
         <div className="grid gap-4">
           <div className="flex justify-center py-1">
-            <BotFace color={avatarColor(color, bot.name)} image={image} name={bot.name} shape={shape} size={64} />
+            <AvatarEditorPreview color={color} image={image} name={bot.name} shape={shape} size={64} />
           </div>
           {fixedIdentity ? (
             <p className="m-0 text-center text-sm font-medium">{displayName(bot, null)}</p>

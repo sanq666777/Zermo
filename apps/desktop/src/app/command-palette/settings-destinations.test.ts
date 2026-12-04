@@ -1,0 +1,80 @@
+import { expect, it } from 'vitest'
+
+import { TRANSLATIONS } from '@/i18n'
+import { normalize } from '@/lib/text'
+
+import { redesignSettingsLabels } from '../settings/redesign-navigation'
+import { redesignNavigationCopy } from '../settings/redesign-navigation-copy'
+
+import { settingsDestinationItems } from './settings-destinations'
+
+const copy = redesignNavigationCopy('en')
+const rail = redesignSettingsLabels(TRANSLATIONS.en, copy)
+
+const items = (portal: boolean) =>
+  settingsDestinationItems({
+    copy,
+    gatewayKeywords: ['machine', 'machines', 'connection', 'connections'],
+    idPrefix: 'set',
+    portal,
+    t: TRANSLATIONS.en
+  })
+
+/** The palette's AND ranking over a row's visible label and its keywords. */
+const matches = (row: { keywords: string[]; label: string }, query: string) => {
+  const terms = normalize(query).split(/\s+/).filter(Boolean)
+  const haystack = normalize([row.label, ...row.keywords].join(' '))
+
+  return terms.every(term => haystack.includes(term))
+}
+
+it('names Settings destinations as the redesign rail does, with classic names still searchable', () => {
+  const rows = items(true)
+
+  // Zero fork: no Account & Plan destination.
+  expect(rows.find(row => row.tab === 'billing')).toBeUndefined()
+  const sessions = rows.find(row => row.tab === 'sessions')!
+  const gateway = rows.find(row => row.tab === 'gateway')!
+  const about = rows.find(row => row.tab === 'about')!
+
+  expect([sessions.label, gateway.label, about.label]).toEqual([
+    'Chats & History',
+    'Machines',
+    'About & Updates'
+  ])
+  expect([sessions.label, gateway.label, about.label]).toEqual([
+    rail.sessions,
+    rail.gateway,
+    rail.about
+  ])
+
+  expect(matches(sessions, 'Chats & History')).toBe(true)
+  expect(matches(gateway, 'Machines')).toBe(true)
+
+  // The classic names survive as search terms in the redesign.
+  expect(sessions.keywords).toContain(TRANSLATIONS.en.settings.nav.archivedChats)
+  expect(gateway.keywords).toContain(TRANSLATIONS.en.settings.nav.gateway)
+  expect(matches(sessions, 'Archived Chats')).toBe(true)
+  expect(matches(gateway, 'Gateways')).toBe(true)
+})
+
+it('keeps classic’s destination names and search terms unchanged', () => {
+  const rows = items(false)
+
+  expect(rows.find(row => row.tab === 'billing')).toBeUndefined()
+  expect(rows.find(row => row.tab === 'sessions')!.label).toBe(TRANSLATIONS.en.settings.nav.archivedChats)
+  expect(rows.find(row => row.tab === 'gateway')!.label).toBe(TRANSLATIONS.en.settings.nav.gateway)
+  expect(rows.find(row => row.tab === 'about')!.label).toBe(TRANSLATIONS.en.settings.nav.about)
+  expect(matches(rows.find(row => row.tab === 'gateway')!, 'Machines')).toBe(true)
+})
+
+it('lists every config section and standalone destination once', () => {
+  const rows = items(true)
+  const ids = rows.map(row => row.id)
+
+  expect(new Set(ids).size).toBe(ids.length)
+  expect(ids).toContain('set-config-appearance')
+  expect(ids).not.toContain('set-billing')
+  expect(ids).toContain('set-sessions')
+  expect(ids).toContain('set-gateway')
+})
