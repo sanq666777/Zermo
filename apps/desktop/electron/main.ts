@@ -396,6 +396,7 @@ import { registerMcpOauthCallbackIpc } from './mcp-oauth-callback-ipc'
 import { isMediaCapturePermission } from './media-capture-permission'
 import { createMediaProtocolHandler, MEDIA_PROTOCOL, mediaProtocolDownloadName } from './media-protocol'
 import { fetchLocalMedia } from './media-range'
+import { createDirectorWindow } from './director-window'
 import { createMinimizeToTray } from './minimize-to-tray'
 import {
   createNativeAccessTokenCoordinator,
@@ -11695,6 +11696,14 @@ const minimizeToTray = createMinimizeToTray({
   log: rememberLog
 })
 
+// Zero fork: the director's console (local 3D previs studio) every agent can drive.
+const directorWindow = createDirectorWindow({
+  hermesHome: HERMES_HOME,
+  getIconPath: getAppIconPath,
+  isQuitting: () => appQuitting,
+  log: rememberLog
+})
+
 function focusWindow(win) {
   if (!win || win.isDestroyed()) {
     return
@@ -17329,6 +17338,7 @@ app.whenReady().then(async () => {
   registerPowerResumeListeners()
   keepAwake.restore()
   void minimizeToTray.start()
+  directorWindow.start()
   mainProcessLagWatchdog.start()
   f12Blocked = readPersistedDisableF12()
   // Before the first profile read: a remembered local profile this HERMES_HOME
@@ -17602,6 +17612,7 @@ app.on('before-quit', event => {
   nvidiaEglRecovery.cleanExit()
 
   minimizeToTray.beginQuit()
+  directorWindow.stop()
   mainProcessLagWatchdog.stop()
 
   // A detached remote updater can outlive this Electron process. Do not tear

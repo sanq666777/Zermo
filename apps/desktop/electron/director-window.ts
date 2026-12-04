@@ -1,0 +1,226 @@
+/**
+ * Zero fork — the director's console window.
+ *
+ * The console is a local CozyClay studio (a separate program, AGPL-3.0, installed on first use
+ * by `scripts/director/studio.mjs`). Its page is the "editor" that every agent's director tools
+ * drive, so there is exactly one, owned here: the left-rail entry shows it, and an agent that
+ * needs the set before the person opened it asks for it hidden through `open-request.json`
+ * (written by `scripts/director/bridge.mjs`). Closing the window only hides it, so the set
+ * agents are building survives; quitting Zermo stops the studio.
+ */
+
+import { spawn, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+
+import { BrowserWindow, ipcMain, shell } from 'electron'
+
+interface DirectorOptions {
+  hermesHome: string
+  getIconPath?: () => string | undefined
+  isQuitting: () => boolean
+  log?: (line: string) => void
+}
+
+const STUDIO_URL = 'http://127.0.0.1:5180/app/'
+
+function payloadRoot(): string {
+  return path.join(process.resourcesPath, 'agent-payload')
+}
+
+function findNode(): string | null {
+  const tools = path.join(payloadRoot(), 'tools')
+
+  try {
+    for (const name of fs.readdirSync(tools)) {
+      if (name.startsWith('node-')) {
+        const exe = path.join(tools, name, process.platform === 'win32' ? 'node.exe' : 'bin/node')
+
+        if (fs.existsSync(exe)) {
+          return exe
+        }
+      }
+    }
+  } catch {
+    // Not a bundled install: fall back to PATH below.
+  }
+
+  return 'node'
+}
+
+export function createDirectorWindow(options: DirectorOptions) {
+  const home = path.join(options.hermesHome, 'director')
+  const requestFile = path.join(home, 'open-request.json')
+  const studioScript = path.join(payloadRoot(), 'hermes-agent', 'scripts', 'director', 'studio.mjs')
+  const log = (line: string) => options.log?.(`[director] ${line}`)
+  let win: BrowserWindow | null = null
+  let starting: Promise<void> | null = null
+  let watcher: fs.FSWatcher | null = null
+  let lastRequest = 0
+
+  const runStudio = (verb: 'ensure' | 'stop') =>
+    new Promise<void>((resolve, reject) => {
+      const child = spawn(findNode() ?? 'node', [studioScript, verb], {
+        env: { ...process.env, ZERMO_DIRECTOR_HOME: home },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true
+      })
+
+      let err = ''
+      child.stderr.on('data', d => (err += d))
+      child.on('error', reject)
+      child.on('close', code => (code === 0 ? resolve() : reject(new Error(err.trim() || `studio ${verb} exited ${code}`))))
+    })
+
+  const stopHeadlessFallback = () => {
+    // The bridge starts a headless page only when this window never answered; once the real
+    // window is up, two editors would split the set.
+    const pidFile = path.join(home, 'headless.pid')
+
+    try {
+      const pid = Number(fs.readFileSync(pidFile, 'utf8'))
+      fs.rmSync(pidFile, { force: true })
+
+      if (pid) {
+        if (process.platform === 'win32') {
+          spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+        } else {
+          process.kill(pid)
+        }
+      }
+    } catch {
+      // No fallback running.
+    }
+  }
+
+  const createWindow = (show: boolean) => {
+    const created = new BrowserWindow({
+      width: 1480,
+      height: 920,
+      minWidth: 900,
+      minHeight: 600,
+      show,
+      title: '导演台',
+      icon: options.getIconPath?.(),
+      autoHideMenuBar: true,
+      backgroundColor: '#1b1b1f',
+      webPreferences: {
+        // Agents stage the set while the window is hidden; a throttled page would stall them.
+        backgroundThrottling: false,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true
+      }
+    })
+
+    created.on('page-title-updated', event => event.preventDefault())
+    created.on('close', event => {
+      if (!options.isQuitting()) {
+        event.preventDefault()
+        created.hide()
+      }
+    })
+    created.on('closed', () => {
+      if (win === created) {
+        win = null
+      }
+    })
+    created.webContents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//.test(url) && !url.startsWith('http://127.0.0.1:5180/')) {
+        void shell.openExternal(url)
+      }
+
+      return { action: 'deny' }
+    })
+    void created.loadURL(STUDIO_URL)
+
+    return created
+  }
+
+  const open = async (show: boolean) => {
+    if (!starting) {
+      starting = runStudio('ensure').finally(() => {
+        starting = null
+      })
+    }
+
+    await starting
+
+    if (!win || win.isDestroyed()) {
+      win = createWindow(show)
+      stopHeadlessFallback()
+    } else if (win.webContents.getURL() === '' || win.webContents.isCrashed()) {
+      void win.loadURL(STUDIO_URL)
+    }
+
+    if (show) {
+      if (win.isMinimized()) {
+        win.restore()
+      }
+
+      win.show()
+      win.focus()
+    }
+  }
+
+  const onRequest = () => {
+    try {
+      const request = JSON.parse(fs.readFileSync(requestFile, 'utf8')) as { at?: number; show?: boolean }
+      const at = Number(request.at) || 0
+
+      if (at <= lastRequest) {
+        return
+      }
+
+      lastRequest = at
+      void open(Boolean(request.show)).catch(error => log(`open failed: ${error}`))
+    } catch {
+      // Partially written or removed; the next change event reads it again.
+    }
+  }
+
+  return {
+    start() {
+      fs.mkdirSync(home, { recursive: true })
+      // A request written while Zermo was closed is stale.
+      lastRequest = Date.now()
+
+      try {
+        watcher = fs.watch(home, (_event, name) => {
+          if (String(name) === 'open-request.json') {
+            onRequest()
+          }
+        })
+      } catch (error) {
+        log(`cannot watch ${home}: ${error}`)
+      }
+
+      ipcMain.handle('hermes:director:open', async () => {
+        try {
+          await open(true)
+
+          return { ok: true }
+        } catch (error) {
+          log(`open failed: ${error}`)
+
+          return { ok: false, error: String(error instanceof Error ? error.message : error) }
+        }
+      })
+    },
+    stop() {
+      watcher?.close()
+      watcher = null
+      win?.destroy()
+      win = null
+      stopHeadlessFallback()
+      // The studio is only for this session: give its memory back on quit (synchronously, the
+      // process is about to exit).
+      spawnSync(findNode() ?? 'node', [studioScript, 'stop'], {
+        env: { ...process.env, ZERMO_DIRECTOR_HOME: home },
+        stdio: 'ignore',
+        windowsHide: true,
+        timeout: 10_000
+      })
+    }
+  }
+}
