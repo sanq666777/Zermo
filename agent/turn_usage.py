@@ -253,6 +253,9 @@ def record_response_usage(
     with session_totals_lock(agent):  # a keep-alive reply landing now adds to these too
         add_session_usage(agent, canonical_usage, prompt_tokens=prompt_tokens,
                           completion_tokens=completion_tokens, total_tokens=total_tokens)
+    # Zero fork: session model time + TTFT for the composer usage line.
+    from agent.session_timing import note_api_call
+    note_api_call(agent, api_duration)
     # Rolling history for status-bar averages (last 10).
     with suppress(Exception):
         hist = getattr(agent, "_api_latency_history", None)

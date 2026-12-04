@@ -1298,6 +1298,8 @@ def _get_usage(agent) -> dict:
         # Zero fork: raw cache counters for the composer's per-turn usage line.
         usage["cache_read"] = _cache_read
         usage["cache_write"] = int(getattr(agent, "session_cache_write_tokens", 0) or 0)
+        from agent.session_timing import timing_fields
+        usage.update(timing_fields(agent))
     with contextlib.suppress(Exception):  # a status-bar readout must never break usage reporting
         _lhist = list(getattr(agent, "_api_latency_history", []) or [])
         _ohist = list(getattr(agent, "_api_output_history", []) or [])

@@ -103,6 +103,9 @@ def usage_stats(agent) -> dict:
         stats["plan_gauge"] = gauge
     if (warm_until := safe_warm_until(agent)) is not None:
         stats["prompt_cache_warm_until"] = warm_until
+    # Zero fork: measured session timing (absent until there are samples).
+    from agent.session_timing import timing_fields
+    stats.update(timing_fields(agent))
     return stats
 
 
@@ -192,6 +195,9 @@ def tui_usage(stats: dict) -> dict:
     # Zero fork: raw cache counters, so the composer's per-turn usage line can subtract turn starts.
     usage["cache_read"] = cache_read
     usage["cache_write"] = stats.get("cache_write_tokens") or 0
+    for key in ("model_seconds", "tool_seconds", "ttft_avg_s"):
+        if isinstance(stats.get(key), (int, float)):
+            usage[key] = stats[key]
     for key, source_key in (("avg_latency_s", "avg_latency_s"), ("avg_tps", "tokens_per_s")):
         if isinstance(stats.get(source_key), (int, float)):
             usage[key] = round(float(stats[source_key]), 1)

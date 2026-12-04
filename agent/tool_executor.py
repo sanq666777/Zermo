@@ -1132,6 +1132,8 @@ def _commit_tool_result(
             logger.warning("Tool %s returned error (%.2fs): %s", function_name, tool_duration, error_preview(function_result))
         elif success_log_chars is not None:
             logger.info("tool %s completed (%.2fs, %d chars)", function_name, tool_duration, success_log_chars)
+        from agent.session_timing import note_tool_run
+        note_tool_run(agent, tool_duration)
         if not blocked:
             try:
                 agent._record_file_mutation_result(
@@ -1429,6 +1431,8 @@ class _ConcurrentBatch:
             logger.info(
                 "tool %s completed (%.2fs, %d chars)", ref.name, duration, result_chars
             )
+        from agent.session_timing import note_tool_run
+        note_tool_run(self.agent, duration)
         return _ToolOutcome(ref, result, duration, is_error, blocked, data_use)
 
     def run_worker(self, index: int, start_order: int) -> None:
