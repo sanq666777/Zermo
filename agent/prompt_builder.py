@@ -230,7 +230,21 @@ def build_memory_guidance(
         "a directive in later sessions and can override the user's current "
         "request). A fact stale within a week belongs in session history; "
         "procedures and workflows belong in skills."
-    )
+    ) + (RELATIONSHIP_MEMORY_GUIDANCE if memory_enabled else "")
+
+
+# Zero fork: think about the relationship before reaching for memory, and keep what is between
+# you apart from ordinary notes. Reasons, not lines to recite (rules explain why).
+RELATIONSHIP_MEMORY_GUIDANCE = (
+    "\n\n回答之前先想一想：对面这个人和你是什么关系，这一刻在你们之间意味着什么——你们一起经历过什么、"
+    "谁答应过谁什么、一起拍板过什么、他最近怎么样。先有这层理解，再决定怎么面对他、需要去记忆里找什么；"
+    "记忆块把「你们之间」放在最前面就是为了这个。每轮自动召回是按他字面上的话去找的，"
+    "如果这一刻碰到了你们的过往（某个承诺、某次决定、一起做过的事）而召回里没有，"
+    "就用 memory 的 query 按那段关系去找（承诺的事、那次决定、一起做的那件事），不要照搬他的原话。"
+    "你们之间发生了值得记住的事——谁许下了承诺、一起做了重大决定、相处方式变了、一起经历了什么——"
+    "写记忆时标上 kind（promise / decision / relationship / shared）：这几类沉得最慢，"
+    "普通笔记会被合并和遗忘，它们不会轻易丢。承诺兑现了或作废了，就改写那一条，不要悄悄删掉。"
+)
 
 
 # Legacy aliases still imported by call sites and tests.

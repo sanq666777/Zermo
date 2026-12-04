@@ -283,6 +283,28 @@ def _invalid(message: str) -> tuple[str, str]:
 
 
 GROWTH_TARGETS = ("soul", "card", "note", "proposal")
+ENTRY_KINDS = ("fact", "preference", "correction", "method", "event", "routine", "person", "place",
+               "decision", "promise", "relationship", "shared")
+
+
+def _fold_entry_kinds(operations):
+    """Zero fork: an 'add' that names its ``kind`` carries it as the entry's metadata comment, the
+    same shape the store already reads back; other actions keep the kind the entry has."""
+    if not isinstance(operations, list):
+        return operations
+    folded = []
+    for op in operations:
+        if not isinstance(op, dict) or "kind" not in op:
+            folded.append(op)
+            continue
+        op = dict(op)
+        kind = str(op.pop("kind") or "").strip().lower()
+        text = op.get("content")
+        if (kind in ENTRY_KINDS and op.get("action") == "add" and isinstance(text, str) and text.strip()
+                and "<!-- mem" not in text):
+            op["content"] = f"{text.rstrip()} <!-- mem kind={kind} -->"
+        folded.append(op)
+    return folded
 
 
 def _memory_tool(action, target, content, old_text, new_text, operations, store,
@@ -298,6 +320,7 @@ def _memory_tool(action, target, content, old_text, new_text, operations, store,
     # An omitted optional string can arrive as "" (#90468): let the new_text alias fill it.
     if not content and new_text:
         content = new_text
+    operations = _fold_entry_kinds(operations)
     target_name = (target or "").strip().lower() if isinstance(target, str) else ""
     if target_name in GROWTH_TARGETS:
         if operations:
@@ -466,6 +489,18 @@ MEMORY_SCHEMA = {
                     "type": "object",
                     "properties": {
                         "action": {"type": "string", "enum": ["add", "patch", "remove"]},
+                        "kind": {
+                            "type": "string",
+                            "enum": ["fact", "preference", "correction", "method", "event", "routine", "person",
+                                     "place", "decision", "promise", "relationship", "shared"],
+                            "description": (
+                                "'add' only, optional: what kind of memory this is. What is between you and the "
+                                "person is kept far longer than ordinary notes and shown to you first: 'promise' "
+                                "(something either of you committed to), 'decision' (a call you made together or "
+                                "they settled), 'relationship' (how you get along, trust, how that has changed), "
+                                "'shared' (something you went through together). Omit it and the kind is guessed "
+                                "from the wording."),
+                        },
                         "content": {
                             "type": "string",
                             "description": ("Required for 'add' and 'patch'. For 'add', the new entry. For 'patch', "

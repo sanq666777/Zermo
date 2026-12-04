@@ -58,19 +58,33 @@ def _store_target(filename: str) -> str:
     return "user" if filename == "USER.md" else "memory"
 
 
-_DECISION_WORDS = ("以后", "记住", "规定", "决定")
+_DECISION_WORDS = ("以后", "记住", "规定", "决定", "拍板", "定了", "定下")
 _PREFERENCE_WORDS = ("喜欢", "讨厌", "偏好")
 _CORRECTION_WORDS = ("不对", "错了", "改成")
+_PROMISE_WORDS = ("答应", "承诺", "保证", "说好", "约定", "promise")
+_RELATIONSHIP_WORDS = ("伙伴", "信任", "关系", "相处", "感情")
+_SHARED_WORDS = ("一起", "那次", "我们俩", "共同", "第一次")
+
+# Kinds that hold what is between the person and the agent; the prompt shows them first.
+BOND_KINDS = ("promise", "decision", "relationship", "shared")
+BOND_KIND_LABELS = {"promise": "承诺", "decision": "决定", "relationship": "关系", "shared": "共同经历"}
 
 
 def _infer_entry_kind(text: str) -> str:
-    """The small kind vocabulary the memory files already carry, guessed from wording."""
+    """The small kind vocabulary the memory files already carry, guessed from wording.
+    The model can name the kind itself (``kind`` on a memory operation); this is the fallback."""
     if any(word in text for word in _CORRECTION_WORDS):
         return "correction"
+    if any(word in text for word in _PROMISE_WORDS):
+        return "promise"
     if any(word in text for word in _PREFERENCE_WORDS):
         return "preference"
     if any(word in text for word in _DECISION_WORDS):
         return "decision"
+    if any(word in text for word in _RELATIONSHIP_WORDS):
+        return "relationship"
+    if any(word in text for word in _SHARED_WORDS):
+        return "shared"
     return "fact"
 
 
@@ -402,7 +416,8 @@ class MemoryStore:
         for hit in hits:
             where = "当日记事" if hit.source == "daily" else ("已过时" if hit.status == "superseded" or hit.source == "archive" else labels.get(hit.target, "记忆"))
             when = f" · {hit.when[:10]}" if hit.when else ""
-            lines.append(f"- [{where} · {hit.kind}{when}] {hit.body}")
+            kind = BOND_KIND_LABELS.get(hit.kind, hit.kind)
+            lines.append(f"- [{where} · {kind}{when}] {hit.body}")
         return "\n".join(part for part in (now_line, "\n".join(lines)) if part)
 
     def _now_line(self, query: str, *, recall_hits: int = 0) -> str:
@@ -1087,6 +1102,10 @@ class MemoryStore:
                     self._carry_meta(target, content, previous_content or "")
                 elif act == "patch" and after is not None:
                     self._carry_meta(target, after, previous_content or "")
+                elif act == "add" and content and not shared and "<!-- mem" not in content:
+                    # Zero fork: a batch add gets the same kind/date comment a single add does,
+                    # so its kind (promise, decision, ...) is known when the prompt is built.
+                    self._meta_by_body.setdefault(content, _annotate_entry(content, target))
             if entries and not working and not (len(ops) == 1 and ops[0].get("action") == "remove"):
                 # #103419: a consolidation batch that removes the last entry would
                 # commit an empty file as a normal successful write. Refuse; a batch of
@@ -1156,7 +1175,37 @@ class MemoryStore:
             return ""
         content, sep = ENTRY_DELIMITER.join(entries), "═" * 46
         title = MEMORY_BLOCK_HEADERS["user" if target == "user" else "memory"]
-        return f"{sep}\n{title} [{self._usage_pct(target, len(content))}]\n{sep}\n{content}"
+        body = content
+        if target != "user":
+            # Zero fork: what is between you and the person (promises, decisions, how you get
+            # along, what you went through together) comes first, so it is read before the rest.
+            from agent.memory_index import split_meta
+
+            bond, rest = [], []
+            for entry in entries:
+                kind = self._entry_kind_of(entry)
+                shown = split_meta(entry)[0] or entry
+                if kind in BOND_KINDS:
+                    bond.append(f"[{BOND_KIND_LABELS[kind]}] {shown}")
+                else:
+                    rest.append(entry)
+            if bond:
+                body = "你们之间：\n" + ENTRY_DELIMITER.join(bond)
+                if rest:
+                    body += "\n\n其他：\n" + ENTRY_DELIMITER.join(rest)
+        return f"{sep}\n{title} [{self._usage_pct(target, len(content))}]\n{sep}\n{body}"
+
+    def _entry_kind_of(self, entry: str) -> str:
+        try:
+            from agent.memory_index import entry_kind
+
+            known = self._meta_by_body.get(entry, "") or entry
+            if "<!-- mem" in known:
+                return entry_kind(known)
+            # A hand-written entry has no comment: read its kind from the wording.
+            return _infer_entry_kind(entry)
+        except Exception:
+            return "fact"
 
     @staticmethod
     def _read_raw_checked(path: Path) -> tuple[str, bool]:

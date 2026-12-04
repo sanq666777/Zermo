@@ -113,7 +113,10 @@ export function ComposerControls({
   // same reason — same controls, same state, different budget. Below that
   // even the menu goes: at `minimal` the row is the send button and nothing
   // else, which is the one thing that must survive every width.
-  const foldedVoice = redesigned || hudMode || foldVoice
+  // Zero fork: in the redesign the row's mic stays a plain dictation button (a click fills
+  // the draft, nothing is sent). Its folded menu put "start voice conversation", which sends
+  // every utterance, first, so speech the person meant to edit went straight out.
+  const foldedVoice = hudMode || foldVoice
 
   const voiceControls = foldedVoice ? (
     <VoiceMenu
@@ -131,6 +134,7 @@ export function ComposerControls({
       autoSpeak={autoSpeak}
       disabled={disabled}
       onDictate={onDictate}
+      onStartConversation={redesigned ? conversation.onStart : undefined}
       onToggleAutoSpeak={onToggleAutoSpeak}
       state={state}
       voiceStatus={voiceStatus}

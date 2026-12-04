@@ -5,7 +5,7 @@ import { Codicon } from '@/components/ui/codicon'
 import { FanMenu, type FanMenuItem } from '@/components/ui/fan-menu'
 import { useI18n } from '@/i18n'
 import { triggerHaptic } from '@/lib/haptics'
-import { Ear, EarOff, iconSize, Loader2, Square, Volume2, VolumeX } from '@/lib/icons'
+import { AudioLines, Ear, EarOff, iconSize, Loader2, Square, Volume2, VolumeX } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { $wakeWord, toggleWakeWord } from '@/store/wake-word'
 
@@ -18,6 +18,8 @@ export interface VoiceFanProps {
   state: ChatBarState
   voiceStatus: VoiceStatus
   onDictate: () => void
+  /** Zero fork: a full voice conversation (auto-sends each utterance), offered beside dictation. */
+  onStartConversation?: () => void
   onToggleAutoSpeak: () => void
 }
 
@@ -32,7 +34,15 @@ export interface VoiceFanProps {
  * Items are memoized on the handful of state bits they read, so the fan only
  * re-renders when a toggle actually flips — not on every composer keystroke.
  */
-export function VoiceFan({ autoSpeak, disabled, state, voiceStatus, onDictate, onToggleAutoSpeak }: VoiceFanProps) {
+export function VoiceFan({
+  autoSpeak,
+  disabled,
+  state,
+  voiceStatus,
+  onDictate,
+  onStartConversation,
+  onToggleAutoSpeak
+}: VoiceFanProps) {
   const { t } = useI18n()
   const c = t.composer
   const wake = useStore($wakeWord)
@@ -80,6 +90,21 @@ export function VoiceFan({ autoSpeak, disabled, state, voiceStatus, onDictate, o
 
   const items = useMemo<FanMenuItem[]>(
     () => [
+      ...(onStartConversation
+        ? [
+            {
+              id: 'conversation',
+              active: false,
+              disabled,
+              icon: <AudioLines className={iconSize.sm} />,
+              label: c.startVoice,
+              onSelect: () => {
+                triggerHaptic('open')
+                onStartConversation()
+              }
+            }
+          ]
+        : []),
       {
         id: 'speak',
         active: autoSpeak,
@@ -103,7 +128,7 @@ export function VoiceFan({ autoSpeak, disabled, state, voiceStatus, onDictate, o
         }
       }
     ],
-    [autoSpeak, c, disabled, onToggleAutoSpeak, phrase, wakeListening, wakePending]
+    [autoSpeak, c, disabled, onStartConversation, onToggleAutoSpeak, phrase, wakeListening, wakePending]
   )
 
   return <FanMenu direction="vertical" hub={hub} items={items} label={c.voiceControls} />

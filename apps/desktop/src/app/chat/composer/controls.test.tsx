@@ -197,10 +197,13 @@ describe('ComposerControls shortcut tooltips', () => {
 })
 
 describe('redesigned composer footer', () => {
-  it('keeps an empty Send disabled and voice conversation available through the mic menu', () => {
+  it('keeps an empty Send disabled and the mic as dictation', () => {
     const onStart = vi.fn()
+    const onDictate = vi.fn()
     renderControls({
       canSubmit: false,
+      onDictate,
+      state: { ...state, voice: { active: false, enabled: true } },
       hasComposerPayload: false,
       minimal: true,
       redesigned: true,
@@ -217,9 +220,11 @@ describe('redesigned composer footer', () => {
     })
 
     expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Voice' }), { button: 0, ctrlKey: false })
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Start voice conversation' }))
-    expect(onStart).toHaveBeenCalledTimes(1)
+    // Zero fork: the mic is dictation (fills the draft); a click must not start a
+    // voice conversation, which would send the speech without a chance to edit it.
+    fireEvent.click(screen.getByRole('button', { name: 'Voice dictation' }))
+    expect(onDictate).toHaveBeenCalledTimes(1)
+    expect(onStart).not.toHaveBeenCalled()
   })
 
   it('keeps queue separate from submit and exposes Stop when the draft empties', () => {

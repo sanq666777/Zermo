@@ -49,8 +49,8 @@ DEFAULTS: dict[str, int] = {
     "backup_keep": 2,  # DEEP.md: 代谢删除前先备份（留 2 份）
 }
 
-_KIND_SCORE = {"correction": 2.0, "preference": 1.5, "decision": 1.4,
-               "relationship": 1.3, "method": 1.2, "fact": 1.0,
+_KIND_SCORE = {"correction": 2.0, "promise": 1.8, "preference": 1.5, "decision": 1.4,
+               "shared": 1.35, "relationship": 1.3, "method": 1.2, "fact": 1.0,
                "event": 0.9, "routine": 0.8}
 _DATE_RE = re.compile(r"\[?(\d{4}-\d{2}-\d{2})\]?")
 
