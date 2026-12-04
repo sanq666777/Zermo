@@ -68,7 +68,7 @@ export const $projects = atom<ProjectInfo[]>([])
 
 // The atom itself lives in ./project-tree (a leaf); re-exported here so every
 // existing import path keeps working — projects.ts remains its only writer.
-import { $projectTree } from './project-tree'
+import { $projectTree, $projectTreeProfile } from './project-tree'
 export { $projectTree }
 export const $activeProjectId = atom<null | string>(null)
 
@@ -560,6 +560,7 @@ async function refreshProjectTreeOn(context: ActiveProjectsContext): Promise<voi
     }
 
     applyProjectTreePayload(res, context)
+    $projectTreeProfile.set(String(profile || 'default').trim().toLowerCase() || 'default')
     markProjectsRpcSuccess()
   } catch (err) {
     if (generation === projectTreeRefreshGeneration && stillOnProjectsContext(context)) {
@@ -615,6 +616,7 @@ async function refreshProjectTreeAcrossProfiles(): Promise<void> {
     }
 
     applyProjectTreePayload(res, owner)
+    $projectTreeProfile.set('__all__')
     markProjectsRpcSuccess()
   } catch (err) {
     markProjectsRpcFailure(err)

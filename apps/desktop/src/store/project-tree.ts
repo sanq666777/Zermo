@@ -9,3 +9,9 @@ import type { SidebarProjectTree } from '@/app/chat/sidebar/projects/workspace-g
 // suite that partially mocks the gateway. store/projects.ts owns all writes
 // and re-exports the atom so existing call sites keep their import path.
 export const $projectTree = atom<SidebarProjectTree[]>([])
+
+/** Whose tree `$projectTree` holds (a profile key, or '__all__' for the
+ *  all-profiles view; null before the first load). A profile switch keeps the
+ *  old tree until the new one lands; the sidebar uses this to avoid painting the
+ *  previous profile's projects (and its work folder) under the new profile. */
+export const $projectTreeProfile = atom<null | string>(null)

@@ -111,6 +111,7 @@ import {
   refreshWorktrees,
   scanAndRecordRepos
 } from '@/store/projects'
+import { $projectTreeProfile } from '@/store/project-tree'
 import {
   $prBranchBySession,
   $pullRequestsByBranch,
@@ -504,6 +505,17 @@ export function ChatSidebar({
   const unreadCount = useStore($unreadFinishedSessionIds).length
   const profiles = useStore($profiles)
   const profileScope = useStore($profileScope)
+  // A profile switch keeps the previous profile's tree until the new one lands;
+  // painting it under the new profile flashed the old profile's projects and
+  // work folder (Zero's under Hermes). Show nothing until the tree is this
+  // profile's own.
+  const loadedProjectTree = useStore($projectTree)
+  const projectTreeProfile = useStore($projectTreeProfile)
+  const treeScope = profileScope === ALL_PROFILES ? '__all__' : normalizeProfileKey(profileScope)
+  const projectTree = useMemo(
+    () => (projectTreeProfile === null || projectTreeProfile === treeScope ? loadedProjectTree : []),
+    [loadedProjectTree, projectTreeProfile, treeScope]
+  )
   const activeConnectionId = useStore($activeConnectionId)
 
   // Toggle the persisted read-state watermark from a row menu. The row's own
@@ -529,7 +541,6 @@ export function ChatSidebar({
   const workspaceParentOrderIds = useStore($sidebarWorkspaceParentOrderIds)
   const projectOrderIds = useStore($sidebarProjectOrderIds)
   const projects = useStore($projects)
-  const projectTree = useStore($projectTree)
   const projectOwners = useStore($projectOwnerBySessionId)
 
   // The persisted project filter's storage is shared across profiles, so ids
