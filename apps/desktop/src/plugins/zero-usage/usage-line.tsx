@@ -59,12 +59,18 @@ export function trackTurns(): () => void {
 }
 
 function fmt(n: number): string {
-  if (n >= 100_000_000) {
-    return `${(n / 100_000_000).toFixed(1)}亿`
-  }
+  const units: [number, string][] = [
+    [1e9, 'B'],
+    [1e6, 'M'],
+    [1e3, 'k']
+  ]
 
-  if (n >= 10_000) {
-    return `${(n / 10_000).toFixed(n >= 100_000 ? 0 : 1)}万`
+  for (const [size, unit] of units) {
+    if (n >= size) {
+      const v = n / size
+
+      return `${v >= 100 ? Math.round(v) : v.toFixed(1).replace(/\.0$/, '')}${unit}`
+    }
   }
 
   return String(Math.round(n))
