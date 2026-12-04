@@ -190,9 +190,9 @@ export const Thread = memo(function Thread({
     ? <Intro {...intro} />
     : sessionId
       ? <ChatEmptySlot sessionId={sessionId} fallback={emptyWordmark ? <EmptyWordmark text={emptyWordmark} /> : undefined} />
-      : emptyWordmark
-        ? <EmptyWordmark text={emptyWordmark} />
-        : null
+      : // A draft follows the landing alone: it hides the mark while the person
+        // types, and a second fallback here redrew it for a frame (the flicker).
+        null
 
   const emptyPlaceholder = emptyBody ? (
     <div className="flex min-h-0 w-full flex-col items-center justify-center pt-[var(--composer-measured-height)]">

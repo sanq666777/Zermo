@@ -211,6 +211,22 @@ def _yaml_field(text: str, key: str) -> str:
     return value
 
 
+def _soul_temperament(directory: Path, limit: int = 260) -> str:
+    """A short verbatim excerpt of a bot's SOUL.md: its opening sentence plus the
+    bold headings of its traits, so other bots judge its character for themselves
+    instead of reading a fixed description."""
+    text = _read(directory / "SOUL.md", limit=6000).split("## 长出来的东西", 1)[0]
+    body = [line.strip() for line in text.splitlines()
+            if line.strip() and not line.strip().startswith(("#", ">"))]
+    if not body:
+        return ""
+    opening = re.split(r"(?<=[.!?。！？])\s", body[0], maxsplit=1)[0]
+    traits = [m.group(1).strip().rstrip(".。") for line in body
+              for m in [re.match(r"^[-*]\s*\*\*([^*]+)\*\*", line)] if m]
+    joined = " ".join([opening] + [f"{t}." for t in traits])
+    return joined if len(joined) <= limit else joined[: limit - 1] + "…"
+
+
 def _profile_identity(directory: Path) -> bool:
     return any((directory / name).exists() for name in
                ("config.yaml", "SOUL.md", "profile.yaml", "state.db", "auth.json"))
@@ -562,9 +578,10 @@ class SharedMemory:
         meta_text = _read(directory / "profile.yaml", limit=8000)
         display = _yaml_field(meta_text, "display_name") or _yaml_field(meta_text, "title") or (
             "Hermes" if is_default else profile_id)
+        # A purpose line only when the owner wrote one; no canned fallback, so the
+        # roster never hands the model a sentence to recite about a bot.
         purpose = _yaml_field(meta_text, "description")
-        if not purpose:
-            purpose = "还没有写职责。"
+        temperament = _soul_temperament(directory)
         skills_dir = directory / "skills"
         skills = sorted(p.name for p in skills_dir.iterdir() if (p / "SKILL.md").is_file()) \
             if skills_dir.is_dir() else []
@@ -581,7 +598,7 @@ class SharedMemory:
         except Exception:
             pass
         return {"id": profile_id, "display_name": display, "purpose": _one_line(purpose, 300),
-                "skills": skills, "packs": packs, "home": str(directory)}
+                "temperament": temperament, "skills": skills, "packs": packs, "home": str(directory)}
 
     def roster_text(self) -> str:
         lines = [
@@ -590,8 +607,9 @@ class SharedMemory:
             "> 所有机器人共用。想知道谁负责什么就看这里；派活时用下面的 id。",
             "> 这份文件由机器人自动刷新，不要手改。",
             "",
-            "派活时查这里：Hermes（id `default`）和 Zero 是这台电脑上的两个 agent，"
-            "要对方做事就用 `message_agent` 发给它（发给 Hermes 写 `hermes`，发给 Zero 写 `zero`）。",
+            "下面每个机器人后面是它灵魂里写的性子（原文摘录）。被问到对方是谁、怎么样，用你自己对它"
+            "的看法说——从它的性子、你们一起做过的事和它平时的表现里来，可以夸、可以吐槽，不用背 id 和分工；"
+            "你们的关系像人一样，是相处出来的。要对方做事用 `message_agent`（Hermes 写 `hermes`，Zero 写 `zero`）。",
             "",
         ]
         for row in self.roster_rows():
@@ -600,7 +618,14 @@ class SharedMemory:
                 skills += f" 等 {len(row['skills'])} 项"
             extra = f"；能力包：{'、'.join(row['packs'])}" if row["packs"] else ""
             skill_text = f"技能：{skills}{extra}。" if row["skills"] or extra else ""
-            lines.append(f"- `{row['id']}` — {row['display_name']} · {row['purpose']}{skill_text}")
+            parts = [f"- `{row['id']}` — {row['display_name']}"]
+            if row["temperament"]:
+                parts.append(f"性子：{row['temperament']}")
+            if row["purpose"]:
+                parts.append(row["purpose"])
+            if skill_text:
+                parts.append(skill_text)
+            lines.append(" · ".join(parts))
         return "\n".join(lines) + "\n"
 
     def refresh_roster(self) -> str:

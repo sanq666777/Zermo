@@ -648,27 +648,14 @@ export function ZeroPublishPage() {
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden bg-(--ui-surface-background)">
-      {/* Right padding clears the native window controls (minimize/maximize/close),
-          which float over the page in the redesigned shell. */}
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-(--ui-stroke-secondary) pl-4 pr-[calc(var(--titlebar-controls-width,8.5rem)+0.75rem)]">
+      {/* The header stays text only: the window controls float over its right
+          end in the redesigned shell, so actions live in the tab row below. */}
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-(--ui-stroke-secondary) px-4">
         <div className="min-w-0">
           <h1 className="text-[0.875rem] font-medium text-foreground">发布中心</h1>
           <p className="truncate text-[0.6875rem] text-(--ui-text-tertiary)">
             视频、文案和账号，一次分发到抖音、视频号、小红书
           </p>
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          <button
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-(--ui-stroke-secondary) px-2 text-[0.6875rem] text-(--ui-text-secondary) transition-colors hover:bg-(--ui-control-hover-background) hover:text-foreground"
-            onClick={() => {
-              void load().catch(error => setNotice({ ok: false, text: String(error) }))
-              void refreshLogin()
-            }}
-            type="button"
-          >
-            <Codicon name="refresh" size="0.75rem" />
-            刷新
-          </button>
         </div>
       </header>
 
@@ -687,6 +674,19 @@ export function ZeroPublishPage() {
             {tab.label}
           </button>
         ))}
+        <div className="ml-auto flex shrink-0 items-center gap-2 pl-2">
+          <button
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-(--ui-stroke-secondary) px-2 text-[0.6875rem] text-(--ui-text-secondary) transition-colors hover:bg-(--ui-control-hover-background) hover:text-foreground"
+            onClick={() => {
+              void load().catch(error => setNotice({ ok: false, text: String(error) }))
+              void refreshLogin()
+            }}
+            type="button"
+          >
+            <Codicon name="refresh" size="0.75rem" />
+            刷新
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto">
