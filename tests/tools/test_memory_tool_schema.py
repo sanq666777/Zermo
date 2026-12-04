@@ -40,7 +40,7 @@ def test_each_memory_field_is_advertised_once_and_legacy_shapes_still_write(tmp_
     alias; the handler still accepts the top-level single-op shape and new_text models send."""
     params = MEMORY_SCHEMA["parameters"]
     assert set(params["properties"]) == {
-        "target", "operations", "content", "old_text", "topic", "reason", "card"}
+        "target", "operations", "content", "old_text", "topic", "reason", "card", "query"}
     assert "new_text" not in json.dumps(params)
 
     monkeypatch.setattr("tools.memory_tool.get_memory_dir", lambda: tmp_path)
@@ -118,3 +118,20 @@ def test_background_review_one_item_remove_of_the_last_entry_is_staged_not_appli
         reset_current_write_origin(token)
     assert result["staged"] is True
     assert store.user_entries == ["Name: Alice"]
+
+
+def test_query_dredges_memory_without_writing(tmp_path, monkeypatch):
+    """'query' is a read-only search over memory and the deep sea; it never writes."""
+    monkeypatch.setattr("tools.memory_tool.get_memory_dir", lambda: tmp_path)
+    store = MemoryStore(memory_char_limit=2000, user_char_limit=300)
+    store.load_from_disk()
+    handler = registry.get_entry("memory").handler
+    assert json.loads(handler({"action": "add", "target": "memory",
+                               "content": "项目约定：接口返回统一包一层 code data msg 结构"}, store=store))["success"]
+    store.load_from_disk()  # new session: the entry is now in the frozen snapshot
+    store._snapshot_entries["memory"] = set()  # search what the snapshot would hide in a later turn
+    before = list(store.memory_entries)
+    found = json.loads(handler({"query": "接口 返回 结构"}, store=store))
+    assert found["success"] and found["count"] >= 1
+    assert "code data msg" in found["results"][0]["text"]
+    assert store.memory_entries == before

@@ -248,12 +248,19 @@ def _growth_write(target: str, content: str, old_text: str, card: Any, topic: st
 def memory_tool(action: str | None = None, target: str = "memory", content: str | None = None, old_text: str | None = None,
                 new_text: str | None = None, operations: Optional[list[dict[str, Any]]] = None,
                 store: Optional[MemoryStore] = None, card: Any = None, topic: str = "",
-                reason: str = "") -> str:
+                reason: str = "", query: str | None = None) -> str:
     """Tool entry point; returns a JSON string. Single op (action + content/old_text)
     or batch (``operations``, atomic against the final budget). ``new_text``
     aliases ``content``."""
     if store is None:
         return tool_error("Memory is not available. It may be disabled in config or this environment.", success=False)
+    if isinstance(query, str) and query.strip():
+        # Read-only dredge: allowed in test mode too, never touches the store.
+        try:
+            return json.dumps(store.search_memories(query.strip()), ensure_ascii=False)
+        except Exception as exc:  # a search must never break the turn
+            logger.debug("memory search failed: %s", exc)
+            return tool_error("Memory search is unavailable right now.", success=False)
     token = FAILURE_CLASS.set("other")
     try:
         outcome, result = _memory_tool(action, target, content, old_text, new_text, operations, store,
@@ -427,7 +434,11 @@ MEMORY_SCHEMA = {
         "conflicts with the constitution/core rules are dropped; the daily pass merges the rest "
         "into SOUL.md and notifies the user); "
         "'card' = an example or mistake card; 'note' = your own shared "
-        "notes lane; 'proposal' = propose a shared-rules change for the person to approve."
+        "notes lane; 'proposal' = propose a shared-rules change for the person to approve. "
+        "To dredge your memory instead of writing, pass only 'query': words the memory itself would "
+        "use (rephrase the person's ask; synonyms and key nouns, not their whole sentence). Use it "
+        "when the per-turn recall did not surface something you should know — past decisions, "
+        "conventions, earlier work. It also searches the deep sea (old, compressed memories)."
     ),
     # Each field is advertised once, inside operations[]. The handler still ACCEPTS the
     # top-level single-op shape (action/content/old_text) and the new_text alias: models
@@ -435,6 +446,10 @@ MEMORY_SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {
+            "query": {
+                "type": "string",
+                "description": "Search memory and the deep sea with these words (read-only; no other fields needed).",
+            },
             "target": {
                 "type": "string",
                 "enum": ["memory", "user", "soul", "card", "note", "proposal"],
@@ -526,7 +541,7 @@ registry.register(
     handler=lambda args, **kw: memory_tool(
         action=args.get("action", ""), target=args.get("target"), store=kw.get("store"),
         **{k: args.get(k) for k in ("content", "old_text", "new_text", "operations", "card", "topic",
-                                    "reason")}),
+                                    "reason", "query")}),
     check_fn=check_memory_requirements,
     emoji="🧠",
     # Flat single-op shape from old transcripts; memory_tool words its own missing-field errors.

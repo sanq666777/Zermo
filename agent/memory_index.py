@@ -306,7 +306,7 @@ def search_deep(memories_dir: Path, query: str, *, limit: int = 3,
     folder = Path(memories_dir) / "archive" / "deep"
     if not folder.is_dir():
         return []
-    tokens = set(search_tokens(query).split())
+    tokens = set(query_tokens(query))
     if not tokens:
         return []
     index = MemoryIndex(Path(memories_dir))
@@ -356,6 +356,30 @@ def search_deep(memories_dir: Path, query: str, *, limit: int = 3,
 
 _CJK_RE = re.compile(r"[㐀-鿿]+")
 _WORD_RE = re.compile(r"[a-z0-9_]+")
+
+
+# Two-character pieces that carry no topic: question words, pronouns, fillers and
+# the bigrams they straddle into ("是什", "什么"). Matching on them pulled in any
+# memory that also said "我们"/"什么", so recall returned unrelated lines. They
+# are dropped from the QUERY side only; stored text is indexed unchanged.
+_QUERY_FILLER = frozenset("""
+我们 你们 他们 她们 它们 咱们 自己 这个 那个 这些 那些 这里 那里 这样 那样 这么 那么
+什么 怎么 怎样 为什 为何 哪个 哪些 哪里 多少 几个 是不 不是 是什 么样 是否 有没 没有
+可以 能不 能否 一下 一点 一个 现在 刚才 还是 就是 然后 但是 所以 因为 如果 的话 而且
+请你 帮我 给我 告诉 一样 知道 觉得 应该 需要 想要 我想 你说 我说 说过 记得 吗你 呢我
+的吗 了吗 的呢 了吧 你的 我的 他的 是我 是你 有什 么的 么你 么我 啊我 吧我 问你 你是
+""".split())
+
+
+def query_tokens(text: str) -> list[str]:
+    """Search tokens for a QUERY: :func:`search_tokens` minus topic-free pieces.
+
+    Falls back to the full token list when every piece is filler, so a short
+    question still searches on something.
+    """
+    tokens = search_tokens(text).split()
+    content = [token for token in tokens if token not in _QUERY_FILLER]
+    return content or tokens
 
 
 def search_tokens(text: str) -> str:
@@ -603,7 +627,7 @@ class MemoryIndex:
         if not self.ensure():
             return []
         excluded = {split_meta(item)[0] for item in exclude if item}
-        tokens = search_tokens(query).split()
+        tokens = query_tokens(query)
         try:
             conn = self._connect()
             try:
@@ -627,6 +651,7 @@ class MemoryIndex:
         zero = is_zero(self.dir.parent)
         scored: list[Recalled] = []
         activity_hits = entity_hits = emotion_hits = 0
+        dropped = 0
         now = time.time()
         for row in rows:
             body = row["body"]
@@ -652,6 +677,17 @@ class MemoryIndex:
                     score += activity
                     activity_hits += 1
             matched = sum(1 for token in tokens if len(token) >= 2 and token in body)
+            # Relevance floor: a line must share enough of the question's CONTENT
+            # pieces. BM25 always returns its best rows, relevant or not; injecting
+            # them costs tokens and pulls the model off topic.
+            content = [token for token in tokens if len(token) >= 2]
+            if content:
+                # Chinese bigrams straddle word boundaries ("目那", "个接"), so a
+                # question's real topic words are about a quarter of its pieces.
+                needed = min(3, max(1, math.ceil(len(content) / 4)))
+                if matched < needed and not (row["source"] == "daily" and matched >= 1):
+                    dropped += 1
+                    continue
             if matched:
                 score += 0.5 * min(matched, 2)
                 entity_hits += 1
@@ -676,6 +712,8 @@ class MemoryIndex:
                 break
             picked.append(item)
             used += len(item.body)
+        logger.info("[recall] query=%r tokens=%d candidates=%d dropped_low=%d picked=%d chars=%d",
+                    (query or "")[:40], len(tokens), len(rows), dropped, len(picked), used)
         return picked
 
     @staticmethod

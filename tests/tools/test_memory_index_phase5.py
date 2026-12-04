@@ -328,3 +328,26 @@ def _main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(_main())
+
+
+def test_query_filler_words_do_not_count_as_topic():
+    from agent.memory_index import query_tokens
+
+    tokens = query_tokens("我们项目那个接口是什么格式")
+    assert "接口" in tokens and "格式" in tokens
+    assert not {"我们", "那个", "什么", "是什"} & set(tokens)
+    # All filler: still searches on something.
+    assert query_tokens("什么")
+
+
+def test_recall_skips_lines_that_share_only_filler(tmp_path):
+    from agent.memory_index import MemoryIndex
+
+    memories = tmp_path / "memories"
+    memories.mkdir()
+    (memories / "MEMORY.md").write_text(
+        "我们周末什么都没做，就在家看电影\n§\n项目接口返回统一包一层 code data msg\n", encoding="utf-8")
+    hits = MemoryIndex(memories).recall("我们项目那个接口是什么格式", limit=3)
+    bodies = [hit.body for hit in hits]
+    assert any("code data msg" in body for body in bodies)
+    assert not any("看电影" in body for body in bodies)

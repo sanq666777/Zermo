@@ -333,6 +333,33 @@ class MemoryStore:
 
             MemoryIndex(self._path_for("memory").parent).ensure()
 
+    def search_memories(self, query: str, *, limit: int = 6, budget_chars: int = 2400) -> dict[str, Any]:
+        """Active dredge: the model searches its own memory with words it chose.
+
+        Automatic recall only sees the person's literal wording, so a memory phrased
+        differently ("返回格式" vs "包一层 code data msg") is missed. Here the model
+        rephrases the ask into the words the memory would use. Searches the active
+        files, daily notes, superseded wording and the deep sea in one pass; lines
+        already in the prompt snapshot are skipped. Read-only.
+        """
+        from agent.memory_index import MemoryIndex, search_deep
+
+        index = MemoryIndex(self._path_for("memory").parent)
+        exclude = self._snapshot_entries["memory"] | self._snapshot_entries["user"]
+        hits = index.recall(query, exclude=exclude, limit=limit, budget_chars=budget_chars)
+        deep = search_deep(index.dir, query, limit=max(1, limit // 2), exclude=exclude)
+        if hits:
+            index.record_use(hit.rowid for hit in hits)
+        results = [{"layer": ("当日记事" if h.source == "daily" else
+                                                   ("已过时" if h.status == "superseded" or h.source == "archive" else
+                                                    ("用户" if h.target == "user" else "记忆"))),
+                    "kind": h.kind, "when": (h.when or "")[:10], "text": h.body} for h in hits]
+        results += [{"layer": "深海", "kind": h.kind, "when": (h.when or "")[:10], "text": h.body} for h in deep]
+        logger.info("[memory-search] query=%r hits=%d deep=%d", (query or "")[:60], len(hits), len(deep))
+        return {"success": True, "query": query, "count": len(results), "results": results,
+                "note": ("Nothing found. Try other words the memory would use, or say you do not remember."
+                         if not results else "Use only what answers the ask; do not recite the rest.")}
+
     def recall_context(self, query: str, *, limit: int = 3, budget_chars: int = 1600) -> str:
         """Per-turn recalled memory not already frozen into the prompt.
 
