@@ -21,6 +21,14 @@ data\seed\  首次运行的模板：Zero 与 Hermes 的身份、技能、配方
 data\home\  实际数据：记忆、会话、账号、配置（只属于这台电脑，不进仓库）
 ```
 
+## 换电脑拉取
+
+```bash
+git clone --depth 1 https://github.com/sanq666777/Zermo.git
+```
+
+仓库带着官方完整历史（约 1.6GB），`--depth 1` 只拉最新版，快得多；要完整历史就去掉 `--depth 1` 正常 clone。
+
 ## 许可
 
 本项目基于 Hermes Agent（MIT License, Copyright (c) 2025 Nous Research）修改，沿用 MIT 许可，原版权声明见 [LICENSE](LICENSE)。官方原版说明保留在 [README.upstream.md](README.upstream.md)。
