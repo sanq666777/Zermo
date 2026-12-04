@@ -113,9 +113,21 @@ export async function studioUp() {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
+export function isInstalled(home = directorHome()) {
+  return installedVersion(home) === COZYCLAY_VERSION && existsSync(cozyclayBin(home))
+}
+
+/** Installing is the person's choice (the 导演台 page's one-click install), never a side effect. */
+export class NotInstalledError extends Error {
+  constructor() {
+    super('导演台还没安装：请主人在 Zermo 左侧“导演台”页面点“一键安装”。')
+    this.code = 'NOT_INSTALLED'
+  }
+}
+
 export async function ensureStudio(home = directorHome()) {
   if (await studioUp()) return STUDIO_URL
-  ensureInstalled(home)
+  if (!isInstalled(home)) throw new NotInstalledError()
   const log = openSync(join(home, 'studio.log'), 'a')
   const child = spawn(
     process.execPath,
@@ -150,6 +162,11 @@ if (isMain) {
   const verb = process.argv[2] || 'ensure'
   try {
     if (verb === 'ensure') console.log(JSON.stringify({ url: await ensureStudio() }))
+    else if (verb === 'status') console.log(JSON.stringify({ installed: isInstalled(), version: installedVersion(), running: await studioUp() }))
+    else if (verb === 'install') {
+      ensureInstalled()
+      console.log(JSON.stringify({ installed: isInstalled(), version: installedVersion() }))
+    }
     else if (verb === 'stop') stopStudio()
     else throw new Error(`unknown verb: ${verb}`)
   } catch (error) {

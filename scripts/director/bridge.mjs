@@ -19,6 +19,7 @@ import {
   directorHome,
   ensureInstalled,
   ensureStudio,
+  isInstalled,
   projectsDir,
   STUDIO_URL,
   studioUp
@@ -45,7 +46,7 @@ const OWN_TOOLS = [
   },
   {
     name: 'director_status',
-    description: '导演台是否在运行、连着几个编辑器页面、当前项目和场景。',
+    description: '导演台装了没有、是否在运行、连着几个编辑器页面、当前项目和场景。没装时排戏工具不出现，装不装由主人决定。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   }
 ]
@@ -230,13 +231,19 @@ const text = (t, isError = false) => ({ content: [{ type: 'text', text: t }], ..
 
 async function callTool(name, args) {
   if (name === 'director_open') {
+    if (!isInstalled(HOME)) {
+      return text('导演台还没安装。安装由主人决定：请主人在 Zermo 左侧点“导演台”，页面上有“一键安装”。不要自己去装。', true)
+    }
     await ensureStudio(HOME)
     requestWindow(true)
     return text(`导演台已打开：${STUDIO_URL}`)
   }
   if (name === 'director_status') {
+    if (!isInstalled(HOME)) {
+      return text('导演台还没安装。主人想用的话，在 Zermo 左侧“导演台”页面点“一键安装”（约 600 MB）；装好后排戏工具会自动出现。')
+    }
     const up = await studioUp()
-    if (!up) return text('导演台没有在运行；第一次调用任何导演台工具时会自动启动。')
+    if (!up) return text('导演台已安装，没有在运行；调用任何排戏工具时会自动启动。')
     const status = await liveStatus()
     const editors = status?.editors ?? []
     return text(
@@ -283,6 +290,19 @@ async function saveProject(args, workspace = []) {
 const send = msg => process.stdout.write(JSON.stringify(msg) + '\n')
 let schemas = null
 let schemasReady = null
+let installWatch = null
+
+/** Until the person installs the studio only director_open / director_status exist; once the
+ *  install lands, tell the client the list changed so every agent picks the tools up live. */
+function watchForInstall() {
+  if (installWatch) return
+  installWatch = setInterval(() => {
+    if (!isInstalled(HOME)) return
+    clearInterval(installWatch)
+    send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
+  }, 10_000)
+  installWatch.unref?.()
+}
 
 async function handle(msg) {
   const { id, method, params } = msg
@@ -304,6 +324,10 @@ async function handle(msg) {
     if (method === 'tools/list') {
       // The first run installs CozyClay (minutes). Answer at once with what is ready and tell the
       // client the list changed when the studio's tools are in, so agent startup never waits.
+      if (!schemas && !isInstalled(HOME)) {
+        watchForInstall()
+        return send({ jsonrpc: '2.0', id, result: { tools: OWN_TOOLS } })
+      }
       if (!schemas) {
         schemasReady ??= cozyclayTools().then(
           tools => {

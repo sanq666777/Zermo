@@ -445,6 +445,8 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
   },
   // Zero fork: show the director's console window (local 3D previs studio).
   openDirector: () => ipcRenderer.invoke('hermes:director:open'),
+  directorStatus: () => ipcRenderer.invoke('hermes:director:status'),
+  installDirector: () => ipcRenderer.invoke('hermes:director:install'),
   setDisableF12: blocked => ipcRenderer.send('hermes:devtools:disable-f12', blocked),
   setF12ShortcutActive: active => ipcRenderer.send('hermes:f12ShortcutActive', Boolean(active)),
   onF12Shortcut: callback => {

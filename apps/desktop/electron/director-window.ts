@@ -58,8 +58,8 @@ export function createDirectorWindow(options: DirectorOptions) {
   let watcher: fs.FSWatcher | null = null
   let lastRequest = 0
 
-  const runStudio = (verb: 'ensure' | 'stop') =>
-    new Promise<void>((resolve, reject) => {
+  const runStudio = (verb: 'ensure' | 'install' | 'status' | 'stop') =>
+    new Promise<string>((resolve, reject) => {
       const child = spawn(findNode() ?? 'node', [studioScript, verb], {
         env: { ...process.env, ZERMO_DIRECTOR_HOME: home },
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -67,9 +67,11 @@ export function createDirectorWindow(options: DirectorOptions) {
       })
 
       let err = ''
+      let out = ''
+      child.stdout.on('data', d => (out += d))
       child.stderr.on('data', d => (err += d))
       child.on('error', reject)
-      child.on('close', code => (code === 0 ? resolve() : reject(new Error(err.trim() || `studio ${verb} exited ${code}`))))
+      child.on('close', code => (code === 0 ? resolve(out) : reject(new Error(err.trim() || `studio ${verb} exited ${code}`))))
     })
 
   const stopHeadlessFallback = () => {
@@ -139,9 +141,11 @@ export function createDirectorWindow(options: DirectorOptions) {
 
   const open = async (show: boolean) => {
     if (!starting) {
-      starting = runStudio('ensure').finally(() => {
-        starting = null
-      })
+      starting = runStudio('ensure')
+        .then(() => undefined)
+        .finally(() => {
+          starting = null
+        })
     }
 
     await starting
@@ -194,6 +198,36 @@ export function createDirectorWindow(options: DirectorOptions) {
       } catch (error) {
         log(`cannot watch ${home}: ${error}`)
       }
+
+      let installing: Promise<string> | null = null
+
+      ipcMain.handle('hermes:director:status', async () => {
+        try {
+          const lines = (await runStudio('status')).trim().split(/\r?\n/)
+          const status = JSON.parse(lines[lines.length - 1] || '{}')
+
+          return { ok: true, installing: Boolean(installing), ...status }
+        } catch (error) {
+          return { ok: false, installing: Boolean(installing), error: String(error instanceof Error ? error.message : error) }
+        }
+      })
+
+      ipcMain.handle('hermes:director:install', async () => {
+        // The person pressed 一键安装; a second press joins the running install.
+        installing ??= runStudio('install').finally(() => {
+          installing = null
+        })
+
+        try {
+          await installing
+
+          return { ok: true }
+        } catch (error) {
+          log(`install failed: ${error}`)
+
+          return { ok: false, error: String(error instanceof Error ? error.message : error) }
+        }
+      })
 
       ipcMain.handle('hermes:director:open', async () => {
         try {
