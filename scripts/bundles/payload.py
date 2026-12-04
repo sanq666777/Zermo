@@ -31,7 +31,7 @@ INERT_SNAPSHOT_DIRS = (
 )
 # The WhatsApp adapter reads scripts/whatsapp-bridge/bridge.js at runtime.
 # The rest of scripts/ stays out; this tree is archived back in after the exclude.
-SNAPSHOT_RUNTIME_TREES = ("scripts/whatsapp-bridge",)
+SNAPSHOT_RUNTIME_TREES = ("scripts/whatsapp-bridge", "scripts/director")
 
 
 def _runtime_trees_hidden_by(exclude: tuple[str, ...]) -> tuple[str, ...]:
