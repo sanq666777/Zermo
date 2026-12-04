@@ -676,7 +676,10 @@ class MemoryIndex:
                 if activity > 0.02:
                     score += activity
                     activity_hits += 1
-            matched = sum(1 for token in tokens if len(token) >= 2 and token in body)
+            # Tokens are lowercased (NFKC); compare against the same folding of the body,
+            # or an English word like "dryRun" never counts as a hit.
+            folded = unicodedata.normalize("NFKC", body).lower()
+            matched = sum(1 for token in tokens if len(token) >= 2 and token in folded)
             # Relevance floor: a line must share enough of the question's CONTENT
             # pieces. BM25 always returns its best rows, relevant or not; injecting
             # them costs tokens and pulls the model off topic.
