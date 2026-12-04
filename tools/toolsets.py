@@ -779,6 +779,14 @@ def enabled_mcp_server_names(config: dict) -> set[str]:
         names |= portable - set(mcp_servers)  # native config wins on a name collision (mirrors _load_mcp_config)
     except Exception:
         logger.debug("Failed to include portable MCP servers", exc_info=True)
+    # Zero fork: the built-in director's console server (tools/mcp/director.py) is on for every profile
+    # unless it opts out or a native entry of that name exists.
+    try:
+        from tools.mcp.director import SERVER_NAME, builtin_director_server
+        if SERVER_NAME not in mcp_servers and builtin_director_server(config or {}) is not None:
+            names.add(SERVER_NAME)
+    except Exception:
+        logger.debug("Failed to include the director server", exc_info=True)
     return names
 
 

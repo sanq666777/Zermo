@@ -19,6 +19,7 @@ import {
   directorHome,
   ensureInstalled,
   ensureStudio,
+  projectsDir,
   STUDIO_URL,
   studioUp
 } from './studio.mjs'
@@ -150,6 +151,15 @@ async function ensureEditor() {
   throw new Error('导演台的 3D 页面没有连上。请主人在 Zermo 左侧点“导演台”打开它，再重试。')
 }
 
+/** With more than one studio page open (a stray tab, a fallback that outlived the window),
+ *  every agent sticks to the same one: the page connected first, which is Zermo's window. */
+function pickWorkspace(status) {
+  const editors = status?.editors ?? []
+  if (editors.length < 2) return []
+  const chosen = [...editors].sort((a, b) => (a.connectedAt ?? 0) - (b.connectedAt ?? 0))[0]
+  return ['--workspace', chosen.handle]
+}
+
 // ── Tool schemas (read once from CozyClay's own registry) ────────────────────
 
 async function cozyclayTools() {
@@ -235,8 +245,9 @@ async function callTool(name, args) {
         : '导演台在运行，但 3D 页面还没连上（调用工具时会自动打开）。'
     )
   }
-  await ensureEditor()
-  const { code, out, err } = await runCozyclay(['live', 'tool', name, '--args', '-'], {
+  const workspace = pickWorkspace(await ensureEditor())
+  if (name === 'save_project') return saveProject(args ?? {}, workspace)
+  const { code, out, err } = await runCozyclay(['live', 'tool', name, ...workspace, '--args', '-'], {
     input: JSON.stringify(args ?? {})
   })
   const result = lastJson(out)
@@ -247,6 +258,24 @@ async function callTool(name, args) {
   }
   if (code === 0 && result) return text(JSON.stringify(result))
   return text(`导演台调用失败（退出码 ${code}）：${(err || out).trim().slice(-800)}`, true)
+}
+
+// CozyClay's studio serves registry tools without a project root, so its save_project always
+// refuses; the terminal controller's `live save` writes the same file, into director/projects.
+async function saveProject(args, workspace = []) {
+  const base = String(args.path || args.name || 'project')
+    .split(/[\/]/)
+    .pop()
+    .replace(/\.cclayproject$/i, '')
+    .replace(/[<>:"|?* -]/g, '_')
+    .trim() || 'project'
+  const file = join(projectsDir(HOME), `${base}.cclayproject`)
+  const flags = args.overwrite ? ['--force'] : []
+  const { code, out, err } = await runCozyclay(['live', 'save', ...workspace, '--out', file, ...flags])
+  const result = lastJson(out)
+  if (code === 0) return text(`已存成项目：${file}`)
+  const message = result?.error?.message || (err || out).trim().slice(-400)
+  return text(`存项目失败：${message}${existsSync(file) && !args.overwrite ? '（同名文件已存在，要覆盖就传 overwrite: true）' : ''}`, true)
 }
 
 // ── MCP over stdio ───────────────────────────────────────────────────────────
