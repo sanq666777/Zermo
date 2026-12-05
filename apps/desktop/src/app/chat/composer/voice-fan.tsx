@@ -125,7 +125,7 @@ export function VoiceFan({
         active: wakeListening,
         disabled: disabled || wakePending,
         icon: wakeListening ? <Ear className={iconSize.sm} /> : <EarOff className={iconSize.sm} />,
-        label: `Wake word ${wakeNames}`,
+        label: wakeNames,
         onSelect: () => {
           triggerHaptic(wakeListening ? 'close' : 'open')
           void toggleWakeWord()

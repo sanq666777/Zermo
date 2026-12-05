@@ -79,7 +79,7 @@ describe('HUD mode', () => {
     fireEvent.pointerEnter(mic.parentElement!)
 
     expect(await screen.findByLabelText('Read replies aloud')).toBeTruthy()
-    expect(screen.getByLabelText('Wake word "hey hermes"')).toBeTruthy()
+    expect(screen.getByLabelText('"hey hermes"')).toBeTruthy()
     expect(screen.queryByLabelText('Exit HUD mode')).toBeNull()
     expect(screen.queryByLabelText('Reset HUD size and position')).toBeNull()
     // No folded menu trigger — the fan's group shares the "Voice" name.
@@ -246,11 +246,12 @@ describe('wake-word ear visibility', () => {
     resetWakeWordState()
   })
 
-  // The ear lives in the mic's fan now: hover the mic to reach it.
-  const findEar = async () => {
+  // The ear lives in the mic's fan now: hover the mic to reach it. Its name is
+  // the phrases to say plus their state, never the words "wake word".
+  const findEar = async (label = '"hey hermes"') => {
     fireEvent.pointerEnter(screen.getByLabelText('Voice dictation').parentElement!)
 
-    return screen.findByLabelText('Wake word "hey hermes"')
+    return screen.findByLabelText(label)
   }
 
   it('stays reachable during a busy agent turn', async () => {
@@ -292,8 +293,8 @@ describe('wake-word ear visibility', () => {
     fireEvent.pointerEnter(screen.getByLabelText('Voice dictation').parentElement!)
 
     // Both profiles' phrases are words to say, so the ear keeps them as typed
-    // even in a Chinese UI: "hey hermes" / "hey zero".
-    expect(await screen.findByLabelText('Wake word "hey hermes" / "hey zero"')).toBeTruthy()
+    // even in a Chinese UI, with no "wake word" label: "hey hermes" / "hey zero".
+    expect(await screen.findByLabelText('"hey hermes" / "hey zero"')).toBeTruthy()
   })
 
   it('shows a disabled paused ear inside the voice-conversation pill', () => {
@@ -311,7 +312,7 @@ describe('wake-word ear visibility', () => {
       }
     })
 
-    const ear = screen.getByLabelText('Wake word: "hey hermes" — paused during voice chat')
+    const ear = screen.getByLabelText('"hey hermes" — paused during voice chat')
     expect((ear as HTMLButtonElement).disabled).toBe(true)
   })
 })

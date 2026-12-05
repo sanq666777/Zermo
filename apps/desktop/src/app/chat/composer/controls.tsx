@@ -521,15 +521,16 @@ function WakeWordButton({ disabled, pausedForVoice = false }: { disabled: boolea
 
   // The ear names every enrolled phrase in English whatever the UI locale — the
   // phrases are words to say, not translated UI text ("hey hermes" / "hey zero").
+  // The tooltip is just the phrases to speak; the control's own name is not shown.
   const names = (wake.phrases.length ? wake.phrases : [wake.phrase || 'hey hermes'])
     .map(phrase => `"${phrase}"`)
     .join(' / ')
 
   const label = pausedForVoice
-    ? `Wake word: ${names} — paused during voice chat`
+    ? `${names} — paused during voice chat`
     : wake.listening
-      ? `Wake word: ${names} — listening`
-      : `Wake word: ${names} — off`
+      ? `${names} — listening`
+      : `${names} — off`
 
   const tooltip = !pausedForVoice && wake.notice ? `${label} — ${wake.notice}` : label
 

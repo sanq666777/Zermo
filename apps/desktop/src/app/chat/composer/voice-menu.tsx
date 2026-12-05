@@ -63,6 +63,7 @@ function WakeWordMenuItem({
   wakeListening: boolean
 }) {
   const detail = pending ? loadingLabel : notice
+
   const icon = pending ? (
     <Loader2 className={cn(iconSize.sm, 'animate-spin')} />
   ) : wakeListening ? (
@@ -104,7 +105,12 @@ export function VoiceMenu({
   const c = t.composer
   const wake = useStore($wakeWord)
 
-  const phrase = wake.phrase || 'hey hermes'
+  // Every enrolled phrase, English on purpose, with no "wake word" label — the
+  // row says the words to speak.
+  const names = (wake.phrases.length ? wake.phrases : [wake.phrase || 'hey hermes'])
+    .map(phrase => `"${phrase}"`)
+    .join(' / ')
+
   const dictating = state.voice.active || voiceStatus !== 'idle'
   const wakeListening = wake.listening
   // Anything live keeps the trigger lit, so a folded menu can never look idle
@@ -118,7 +124,7 @@ export function VoiceMenu({
         ? c.transcribingDictation
         : c.voiceDictation
 
-  const wakeLabel = wakeListening ? c.wakeWordListening(phrase) : c.wakeWordOff(phrase)
+  const wakeLabel = wakeListening ? `${names} — listening` : `${names} — off`
   const triggerLabel = dictating ? dictationLabel : wakeListening ? wakeLabel : c.voiceControls
 
   return (
