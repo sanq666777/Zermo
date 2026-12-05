@@ -33,3 +33,7 @@ wake_word:
   phrases:
     - hey hermes
     - 嗨赫尔墨斯
+    - hey 赫尔墨斯
+    - 嗨 hermes
+    - hermes
+    - 赫尔墨斯
