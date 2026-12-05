@@ -11,6 +11,7 @@
     3. 把应用放进  <根目录>\release ，把种子模板放进  <根目录>\data\seed 。
        第一次打开应用时，会从种子自动建好 data\home（Zero 和 Hermes 的灵魂、技能、配方）。
     4. 在桌面和开始菜单放 Zermo 快捷方式。
+    5. 注册 Hermes 安装给 magpie 自动发现（%LOCALAPPDATA%\hermes），不改系统 PATH，也不建额外快捷方式。
 
   根目录 = app 的上一级（上面的例子里是 D:\Zermo）。已有的 data\home 不会被覆盖。
   不需要任何密钥；模型和账号在第一次打开应用时自己填。
@@ -138,6 +139,32 @@ foreach ($link in @(
   $s.Description = 'Zermo'
   $s.IconLocation = "$exe,0"
   $s.Save()
+}
+
+# ── 5. magpie 自动发现桥接 ──────────────────────────────────────────────────
+Step '注册 Hermes 给 magpie 自动发现'
+# magpie discovers Hermes at %LOCALAPPDATA%\hermes\config.yaml and expects
+# hermes.exe beside it in bin/. Keep the real Zermo home authoritative: this
+# is a small discovery bridge, not a second data store. Refresh it on every
+# install so a fresh clone works without a custom launcher or PATH edit.
+$bridge = Join-Path $env:LOCALAPPDATA 'hermes'
+$bridgeBin = Join-Path $bridge 'bin'
+New-Item -ItemType Directory -Force -Path $bridgeBin | Out-Null
+
+$liveConfig = Join-Path $Data 'home\config.yaml'
+if (Test-Path -LiteralPath $liveConfig) {
+  Copy-Item -LiteralPath $liveConfig -Destination (Join-Path $bridge 'config.yaml') -Force
+}
+
+# The runtime home carries launchers hard-coded to the installed Python/agent
+# payload. Copying those avoids leaking one machine's paths into source (and
+# avoids a PATH edit), while still giving magpie a runnable hermes.exe.
+$runtimeBin = Join-Path $Data 'home' | Join-Path -ChildPath 'bin'
+foreach ($name in @('hermes.exe', 'hermes-acp.exe')) {
+  $source = Join-Path $runtimeBin $name
+  if (Test-Path -LiteralPath $source) {
+    Copy-Item -LiteralPath $source -Destination (Join-Path $bridgeBin $name) -Force
+  }
 }
 
 Step '完成'
