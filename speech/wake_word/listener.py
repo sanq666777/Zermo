@@ -146,6 +146,15 @@ def wake_phrase(cfg: Optional[dict[str, Any]] = None) -> str:
     return str(_get(cfg, "phrase")) or "hey hermes"
 
 
+def wake_phrases(cfg: Optional[dict[str, Any]] = None) -> list[str]:
+    """Every phrase that wakes this profile: ``wake_word.phrases`` when set, else ``phrase``.
+
+    Detection keys on these, so one profile can answer to an English and a Chinese phrasing;
+    ``phrase`` stays the short label surfaces show."""
+    cfg = cfg if cfg is not None else load_wake_word_config()
+    return _phrases_of(cfg, wake_phrase(cfg))
+
+
 def resolve_capture_mode(cfg: Optional[dict[str, Any]] = None, *, prefer_client: bool = False,
                          force_local: bool = False) -> str:
     """Return ``local`` or ``client`` capture mode for this arm. ``prefer_client`` is set by remote
@@ -197,11 +206,20 @@ def _active_profile_name() -> str:
     return "default"
 
 
-def enrolled_profile_phrases() -> dict[str, str]:
-    """Map ``profile name -> wake phrase`` for every wake-enabled profile, reading each profile's own
-    ``config.yaml`` raw (``load_config()`` targets only the ACTIVE profile). Phrase defaults to
-    ``"hey <profile>"``; the sherpa engine listens for all and routes to the match. Unreadable → skipped."""
-    phrases: dict[str, str] = {}
+def _phrases_of(section: dict[str, Any], default: str) -> list[str]:
+    """``wake_word.phrases`` (a list) when given, else the single ``phrase`` (or *default*)."""
+    raw = section.get("phrases") if isinstance(section, dict) else None
+    phrases = [str(p).strip() for p in raw if str(p).strip()] if isinstance(raw, (list, tuple)) else []
+    if phrases:
+        return phrases
+    single = str((section or {}).get("phrase") or default).strip()
+    return [single] if single else []
+
+
+def _enrolled_wake_sections() -> dict[str, dict[str, Any]]:
+    """``profile name -> wake_word section`` for every wake-enabled profile, read from each
+    profile's own ``config.yaml`` raw (``load_config()`` targets only the ACTIVE profile)."""
+    sections: dict[str, dict[str, Any]] = {}
     with suppress(Exception):
         from hermes_cli.config import read_user_config_raw
         from hermes_cli.profiles import get_profile_dir, list_profiles
@@ -210,10 +228,27 @@ def enrolled_profile_phrases() -> dict[str, str]:
             with suppress(Exception):
                 wc = read_user_config_raw(Path(get_profile_dir(name)) / "config.yaml").get("wake_word") or {}
                 if isinstance(wc, dict) and wc.get("enabled"):
-                    phrase = str(wc.get("phrase") or f"hey {name}").strip()
-                    if phrase:
-                        phrases[name] = phrase
-    return phrases
+                    sections[name] = wc
+    return sections
+
+
+def enrolled_profile_phrases() -> dict[str, list[str]]:
+    """Map ``profile name -> wake phrases`` for every wake-enabled profile. Phrases default to
+    ``"hey <profile>"``; the sherpa engine listens for all and routes to the match.
+    Unreadable → skipped."""
+    return {name: _phrases_of(wc, f"hey {name}") for name, wc in _enrolled_wake_sections().items()}
+
+
+def enrolled_profile_labels() -> list[str]:
+    """Short display labels (each profile's ``phrase``, never the long ``phrases`` list) for the
+    active profile and every other enrolled one, active first and deduped — what the ear's
+    tooltip names."""
+    labels = [wake_phrase()]
+    for name, wc in _enrolled_wake_sections().items():
+        label = str(wc.get("phrase") or f"hey {name}").strip()
+        if label and label not in labels:
+            labels.append(label)
+    return labels
 
 
 # ── Audio capture (lazy — never import sounddevice at module load) ──
@@ -420,7 +455,7 @@ def check_wake_word_requirements(cfg: Optional[dict[str, Any]] = None, *,
         "deps_available": deps_ok, "audio_available": audio_ok,
         "local_input_available": _local_input_device_ready() if deps_ok else False,
         "capture": capture_mode, "access_key_set": key_ok, "stt_available": stt_ok, "tts_available": tts_ok,
-        "phrase": wake_phrase(cfg), "hint": hint,
+        "phrase": wake_phrase(cfg), "phrases": enrolled_profile_labels(), "hint": hint,
     }
 
 

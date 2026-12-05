@@ -140,13 +140,15 @@ class _OpenWakeWordEngine(_Engine):
             self._model.close()
 
 
-# sherpa-onnx open-vocabulary KWS model: small streaming zipformer transducer (English,
-# GigaSpeech), downloaded once under HERMES_HOME. Keywords are tokenized at RUNTIME.
+# sherpa-onnx open-vocabulary KWS model: small streaming zipformer transducer, bilingual
+# (Chinese pinyin + English phonemes), downloaded once under HERMES_HOME. Keywords are
+# tokenized at RUNTIME: Chinese through text2token's ppinyin, English words through the
+# model's own en.phone lexicon, so one listener can hold "hey hermes" and "嗨赫尔墨斯".
 _SHERPA_KWS_MODEL_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/"
-    "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2"
+    "sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2"
 )
-_SHERPA_KWS_MODEL_DIR = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
+_SHERPA_KWS_MODEL_DIR = "sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20"
 
 
 def _sherpa_model_root() -> Path:
@@ -164,7 +166,7 @@ def _ensure_sherpa_model(root: Optional[Path] = None) -> Path:
     import urllib.request
     root.mkdir(parents=True, exist_ok=True)
     archive = root / f"{_SHERPA_KWS_MODEL_DIR}.tar.bz2"
-    logger.info("wake word: downloading sherpa KWS model (one-time, ~13 MB)")
+    logger.info("wake word: downloading sherpa KWS model (one-time, ~33 MB)")
     urllib.request.urlretrieve(_SHERPA_KWS_MODEL_URL, archive)
     with tarfile.open(archive, "r:bz2") as tf:
         tf.extractall(root, filter="data")
@@ -174,9 +176,55 @@ def _ensure_sherpa_model(root: Optional[Path] = None) -> Path:
     return target
 
 
+def _has_cjk(text: str) -> bool:
+    return any("㐀" <= ch <= "鿿" or "豈" <= ch <= "﫿" for ch in text)
+
+
+def _en_phone(model_dir: Path) -> dict[str, str]:
+    """``WORD -> phoneme tokens`` from the bilingual model's ``en.phone``. Empty on English-only
+    models, where callers fall back to BPE."""
+    table: dict[str, str] = {}
+    try:
+        for line in (model_dir / "en.phone").read_text(encoding="utf-8", errors="replace").splitlines():
+            word, _, phones = line.strip().partition(" ")
+            if word and phones.strip():
+                table[word.upper()] = phones.strip()
+    except OSError:
+        return {}
+    return table
+
+
+def _keyword_tokens(phrase: str, model_dir: Path, en_phone: dict[str, str]) -> list[str]:
+    """Tokens for one keyword on the bilingual KWS model: CJK runs go through ppinyin,
+    Latin words through the model's en.phone lexicon (BPE when the model ships one)."""
+    import re
+    import sherpa_onnx
+    tokens_path = str(model_dir / "tokens.txt")
+    bpe_model = model_dir / "bpe.model"
+    out: list[str] = []
+    for word in phrase.split():
+        for run in re.findall(r"[㐀-鿿豈-﫿]+|[^㐀-鿿豈-﫿]+", word):
+            run = run.strip()
+            if not run:
+                continue
+            if _has_cjk(run):
+                out.extend(sherpa_onnx.text2token([run], tokens=tokens_path, tokens_type="ppinyin")[0])
+                continue
+            mapped = en_phone.get(run.upper())
+            if mapped:
+                out.extend(mapped.split())
+            elif bpe_model.exists():
+                out.extend(sherpa_onnx.text2token([run.upper()], tokens=tokens_path, tokens_type="bpe",
+                                                  bpe_model=str(bpe_model))[0])
+            else:
+                out.extend(sherpa_onnx.text2token([run], tokens=tokens_path, tokens_type="ppinyin")[0])
+    return out
+
+
 class _SherpaKwsEngine(_Engine):
-    """sherpa-onnx open-vocabulary keyword spotting — any typed phrase, zero training. ``wake_word.phrase``
-    is BPE-tokenized at runtime against the model's vocabulary: DETECTION config, not a cosmetic label."""
+    """sherpa-onnx open-vocabulary keyword spotting — any typed phrase, zero training. ``wake_word.phrases``
+    (or the single ``phrase``) is tokenized at runtime against the model's vocabulary: DETECTION config,
+    not a cosmetic label. One spotter holds every enrolled profile's phrasings, Chinese and English."""
 
     feature, section = "wake-sherpa", "sherpa"
     frame_length = 1280  # streaming zipformer accepts any chunk; match capture path.
@@ -184,30 +232,34 @@ class _SherpaKwsEngine(_Engine):
     def _build(self, cfg, sub, ww) -> None:
         import sherpa_onnx
         import tempfile
-        from sherpa_onnx import text2token
         model_dir = str(sub.get("model_dir") or "").strip()
         d = Path(model_dir) if model_dir else _ensure_sherpa_model()
         if not (d / "tokens.txt").exists():
             raise RuntimeError(f"sherpa KWS model not found at {d}")
 
-        # Phrase set: this profile's phrase plus — with profile routing on — every other
-        # wake-enabled profile's phrase, so ONE listener can wake any profile.
-        phrase = str(ww._get(cfg, "phrase") or "hey hermes").strip()
-        phrase_map: dict[str, str] = {phrase: ww._active_profile_name()}
+        # Phrase set: this profile's phrasings plus — with profile routing on — every other
+        # wake-enabled profile's, so ONE listener can wake any profile.
+        phrase_map: dict[str, str] = {}
+        for p in ww.wake_phrases(cfg):
+            phrase_map.setdefault(p, ww._active_profile_name())
         if bool(cfg.get("profile_routing", True)):
-            for prof, p in ww.enrolled_profile_phrases().items():
-                phrase_map.setdefault(p.strip(), prof)
-        phrases = list(phrase_map)
-        tokens = text2token([p.upper() for p in phrases], tokens=str(d / "tokens.txt"), tokens_type="bpe",
-                            bpe_model=str(d / "bpe.model"))
-        # sherpa keyword entries reject spaces in the @display-name; underscore them and
-        # map display → profile for match routing.
-        self._display_to_profile: dict[str, str] = {}
+            for prof, phrases in ww.enrolled_profile_phrases().items():
+                for p in phrases:
+                    phrase_map.setdefault(p, prof)
+
+        en_phone = _en_phone(d)
+        self._display_info: dict[str, tuple[str, str]] = {}
         kw = tempfile.NamedTemporaryFile(mode="w", suffix=".txt", prefix="hermes-kws-", delete=False,
                                          encoding="utf-8")
-        for p, toks in zip(phrases, tokens):
-            display = p.upper().replace(" ", "_")
-            self._display_to_profile[display] = phrase_map[p]
+        for index, (p, prof) in enumerate(phrase_map.items()):
+            toks = _keyword_tokens(p, d, en_phone)
+            if not toks:
+                logger.warning("wake word: keyword %r produced no tokens — skipped", p)
+                continue
+            # ASCII display: the keyword file stays plain whatever script the phrase uses,
+            # and the spotter echoes it back for routing.
+            display = f"KW{index}"
+            self._display_info[display] = (p.lower(), prof)
             kw.write(" ".join(toks) + f" @{display}\n")
         kw.close()
         self._keywords_file = kw.name
@@ -239,8 +291,7 @@ class _SherpaKwsEngine(_Engine):
             result = self._spotter.get_result(self._stream)
             if result:
                 fired, display = True, str(result)
-                self.last_match = (display.replace("_", " ").lower(),
-                                   self._display_to_profile.get(display, ""))
+                self.last_match = self._display_info.get(display, (display.lower(), ""))
                 self._spotter.reset_stream(self._stream)  # one utterance must not fire repeatedly
         return fired
 

@@ -442,6 +442,8 @@ class WakeStartResult(Result):
     reason: str | None = None
     hint: str | None = None
     phrase: str | None = None
+    # Every phrase the armed detector answers to (both profiles when routing is on).
+    phrases: list[str] | None = None
     provider: str | None = None
     owner_surface: str | None = None
     enabled_persisted: bool | None = None
@@ -521,6 +523,8 @@ class WakeStatusResult(Result):
     owned_by_caller: bool
     owner_surface: str | None = None
     phrase: str
+    # Every phrase the detector answers to — the ear names them all, in English.
+    phrases: list[str] | None = None
     provider: str
     configured_surface: str
     input_device: WakeInputDevice

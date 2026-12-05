@@ -279,6 +279,23 @@ describe('wake-word ear visibility', () => {
     expect(((await findEar()) as HTMLButtonElement).disabled).toBe(false)
   })
 
+  it('names every enrolled phrase in English, never the UI locale', async () => {
+    applyWakeStatus({
+      available: true,
+      enabled: true,
+      listening: false,
+      phrase: 'hey hermes',
+      phrases: ['hey hermes', 'hey zero']
+    })
+    renderControls()
+
+    fireEvent.pointerEnter(screen.getByLabelText('Voice dictation').parentElement!)
+
+    // Both profiles' phrases are words to say, so the ear keeps them as typed
+    // even in a Chinese UI: "hey hermes" / "hey zero".
+    expect(await screen.findByLabelText('Wake word "hey hermes" / "hey zero"')).toBeTruthy()
+  })
+
   it('shows a disabled paused ear inside the voice-conversation pill', () => {
     applyWakeStatus({ available: true, enabled: true, listening: true, phrase: 'hey hermes' })
     renderControls({

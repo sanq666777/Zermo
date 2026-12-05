@@ -21,6 +21,8 @@ export interface WakeWordState {
   pending: boolean
   /** Human-facing wake phrase, e.g. "hey hermes". */
   phrase: string
+  /** Short labels of every enrolled profile ("hey hermes", "hey zero") — what the ear names. */
+  phrases: string[]
 }
 
 const INITIAL_WAKE_WORD_STATE: WakeWordState = {
@@ -29,7 +31,8 @@ const INITIAL_WAKE_WORD_STATE: WakeWordState = {
   listening: false,
   notice: '',
   pending: false,
-  phrase: ''
+  phrase: '',
+  phrases: []
 }
 
 export const $wakeWord = atom<WakeWordState>(INITIAL_WAKE_WORD_STATE)
@@ -113,6 +116,7 @@ export interface WakeStatusResponse {
   owned_by_caller?: boolean
   owner_surface?: string | null
   phrase?: string
+  phrases?: string[]
   provider?: string
   sample_rate?: number
 }
@@ -124,6 +128,7 @@ export interface WakeStartResponse {
   hint?: string
   owner_surface?: string | null
   phrase?: string
+  phrases?: string[]
   provider?: string
   reason?: string
   sample_rate?: number
@@ -204,7 +209,8 @@ export function applyWakeStatus(status: WakeStatusResponse | null | undefined): 
     enabled: Boolean(status?.enabled),
     listening,
     notice: listening && !silent ? '' : noticeFrom(status),
-    phrase: status?.phrase?.trim() || current.phrase
+    phrase: status?.phrase?.trim() || current.phrase,
+    phrases: status?.phrases?.length ? status.phrases : current.phrases
   })
 }
 
@@ -221,7 +227,8 @@ export function applyWakeStartResult(result: WakeStartResponse | null | undefine
       listening: true,
       notice: '',
       pending: false,
-      phrase: result.phrase?.trim() || current.phrase
+      phrase: result.phrase?.trim() || current.phrase,
+      phrases: result.phrases?.length ? result.phrases : current.phrases
     })
     void maybeStartClientCapture(result)
 

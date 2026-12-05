@@ -625,7 +625,8 @@ def _(rid, params: dict) -> dict:
     logger.info("wake.start(%s): listening for %r (%s) capture=%s frame=%s",
                 surface, reqs["phrase"], reqs["provider"], capture_mode, frame.get("frame_length"))
     return _ok(rid, {
-        "started": True, "phrase": reqs["phrase"], "provider": reqs["provider"],
+        "started": True, "phrase": reqs["phrase"], "phrases": reqs.get("phrases") or [reqs["phrase"]],
+        "provider": reqs["provider"],
         "owner_surface": surface, "enabled_persisted": enabled_persisted, "capture": capture_mode,
         **_frame_fields(frame)})
 
@@ -696,7 +697,8 @@ def _(rid, params: dict) -> dict:
         return _ok(rid, {
             "listening": listening, "owned_by_caller": owned_by_caller,
             "owner_surface": owner_surface if owner is not None else None,
-            "phrase": reqs["phrase"], "provider": reqs["provider"],
+            "phrase": reqs["phrase"], "phrases": reqs.get("phrases") or [reqs["phrase"]],
+            "provider": reqs["provider"],
             "configured_surface": str(cfg.get("surface") or "auto"),
             "input_device": input_device, "available": reqs["available"], "hint": hint,
             "enabled": bool(cfg.get("enabled")), "audio_silent": silent, "capture": capture,

@@ -517,17 +517,19 @@ function ConversationIndicator({
 // ({started:false, reason}) keep the toggle off and put the reason/hint in
 // the tooltip.
 function WakeWordButton({ disabled, pausedForVoice = false }: { disabled: boolean; pausedForVoice?: boolean }) {
-  const { t } = useI18n()
-  const c = t.composer
   const wake = useStore($wakeWord)
 
-  const phrase = wake.phrase || 'hey hermes'
+  // The ear names every enrolled phrase in English whatever the UI locale — the
+  // phrases are words to say, not translated UI text ("hey hermes" / "hey zero").
+  const names = (wake.phrases.length ? wake.phrases : [wake.phrase || 'hey hermes'])
+    .map(phrase => `"${phrase}"`)
+    .join(' / ')
 
   const label = pausedForVoice
-    ? c.wakeWordPausedVoice(phrase)
+    ? `Wake word: ${names} — paused during voice chat`
     : wake.listening
-      ? c.wakeWordListening(phrase)
-      : c.wakeWordOff(phrase)
+      ? `Wake word: ${names} — listening`
+      : `Wake word: ${names} — off`
 
   const tooltip = !pausedForVoice && wake.notice ? `${label} — ${wake.notice}` : label
 

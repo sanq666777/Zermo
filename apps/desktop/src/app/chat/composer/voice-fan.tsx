@@ -47,7 +47,11 @@ export function VoiceFan({
   const c = t.composer
   const wake = useStore($wakeWord)
 
-  const phrase = wake.phrase || 'hey hermes'
+  // English on purpose: the wake phrases are words to say, not translated UI text.
+  const wakeNames = (wake.phrases.length ? wake.phrases : [wake.phrase || 'hey hermes'])
+    .map(phrase => `"${phrase}"`)
+    .join(' / ')
+
   const dictating = state.voice.active || voiceStatus !== 'idle'
   const wakeListening = wake.listening
   const wakePending = wake.pending
@@ -121,14 +125,14 @@ export function VoiceFan({
         active: wakeListening,
         disabled: disabled || wakePending,
         icon: wakeListening ? <Ear className={iconSize.sm} /> : <EarOff className={iconSize.sm} />,
-        label: c.wakeWord(phrase),
+        label: `Wake word ${wakeNames}`,
         onSelect: () => {
           triggerHaptic(wakeListening ? 'close' : 'open')
           void toggleWakeWord()
         }
       }
     ],
-    [autoSpeak, c, disabled, onStartConversation, onToggleAutoSpeak, phrase, wakeListening, wakePending]
+    [autoSpeak, c, disabled, onStartConversation, onToggleAutoSpeak, wakeListening, wakeNames, wakePending]
   )
 
   return <FanMenu direction="vertical" hub={hub} items={items} label={c.voiceControls} />

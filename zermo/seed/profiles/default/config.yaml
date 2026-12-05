@@ -26,3 +26,10 @@ tts:
   provider: edge
   edge:
     voice: zh-CN-XiaoxiaoNeural
+wake_word:
+  enabled: false
+  provider: sherpa
+  phrase: hey hermes
+  phrases:
+    - hey hermes
+    - 嗨赫尔墨斯
