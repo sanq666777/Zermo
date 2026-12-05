@@ -305,6 +305,37 @@ class _SherpaKwsEngine(_Engine):
             os.unlink(self._keywords_file)
 
 
+class _ParallelEngine(_Engine):
+    """Two detectors reading the same frames; either may fire. Used to keep the shipped
+    ``hey_hermes`` TFLite model — trained on that exact phrase — listening beside an
+    open-vocabulary engine, so a real voice the KWS model misses still wakes. ``secondary_match``
+    is the (phrase, profile) the secondary engine answers to (it is single-phrase)."""
+
+    def __init__(self, engines, secondary_match: Optional[tuple[str, str]] = None):
+        self._engines = list(engines)
+        self._secondary_match = secondary_match
+        self.last_match: Optional[tuple[str, str]] = None
+
+    def process(self, frame) -> bool:
+        fired = False
+        for index, engine in enumerate(self._engines):
+            if engine.process(frame):
+                fired = True
+                match = self._secondary_match if index else getattr(engine, "last_match", None)
+                if match:
+                    self.last_match = match
+        return fired
+
+    def reset(self) -> None:
+        for engine in self._engines:
+            engine.reset()
+
+    def close(self) -> None:
+        for engine in self._engines:
+            with suppress(Exception):
+                engine.close()
+
+
 class _PorcupineEngine(_Engine):
     """Picovoice Porcupine — premium, on-device, needs an access key."""
 

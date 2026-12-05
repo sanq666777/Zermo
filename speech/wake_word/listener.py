@@ -325,11 +325,47 @@ def silent_audio_hint(details: dict[str, Any]) -> str:
     return f"Microphone delivers only silence from {label}. {fix}, then toggle the wake word."
 
 
+_SHERPA_PROVIDERS = frozenset({"sherpa", "sherpa-onnx", "kws", "open"})
+
+
 def _build_engine(cfg: dict[str, Any]) -> _Engine:
     provider = _provider(cfg)
     if provider not in _PROVIDERS:
         raise ValueError(f"Unknown wake_word provider: {provider!r}")
-    return globals()[_PROVIDERS[provider][0]](cfg)
+    engine = globals()[_PROVIDERS[provider][0]](cfg)
+    if provider in _SHERPA_PROVIDERS:
+        return _with_bundled_english(engine, cfg)
+    return engine
+
+
+def _with_bundled_english(engine: _Engine, cfg: dict[str, Any]) -> _Engine:
+    """Keep the shipped ``hey_hermes`` TFLite model armed beside the open-vocabulary engine.
+
+    That model is trained on the exact phrase and is the proven path for a real voice; the
+    bilingual KWS model covers what it cannot ("hey zero", Chinese). A miss in either one
+    still wakes when the other hears it. The bundled model only knows its own phrase, so
+    the wrapper stamps that phrase and its profile onto its fires."""
+    bundled = next((p for p in wake_phrases(cfg)
+                    if p.strip().lower() in _BUNDLED_MODEL_ALIASES), None)
+    profile = _active_profile_name()
+    if bundled is None:
+        for name, phrases in enrolled_profile_phrases().items():
+            hit = next((p for p in phrases if p.strip().lower() in _BUNDLED_MODEL_ALIASES), None)
+            if hit:
+                bundled, profile = hit, name
+                break
+    if bundled is None:
+        return engine
+    try:
+        from pm.extras import extra_supported
+        if not extra_supported("wake-openwakeword"):
+            return engine
+        from speech.wake_word.engines import _OpenWakeWordEngine, _ParallelEngine
+        return _ParallelEngine([engine, _OpenWakeWordEngine(cfg)],
+                               secondary_match=(bundled.strip().lower(), profile))
+    except Exception as e:  # the open-vocabulary engine alone still works
+        logger.warning("wake word: bundled English model unavailable (%s); using %s alone", e, type(engine).__name__)
+        return engine
 
 
 # ── Requirements probe (for /wake status + enable path) ──
