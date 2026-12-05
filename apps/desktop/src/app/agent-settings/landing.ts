@@ -57,3 +57,15 @@ export function agentPageHref(agent: AgentRef) {
 
   return `${SETTINGS_ROUTE}?${params}`
 }
+
+/** The Agent page URL from whichever agent the rail would land on: used by plugin entries that
+ *  need to show an agent page but have no agent of their own (the director TV, for example). */
+export function landingAgentPageHref(
+  agents: readonly AgentRef[],
+  lastViewed: AgentRef | null,
+  isDefault: (agent: AgentRef) => boolean
+) {
+  const agent = pickLandingAgent(agents, lastViewed, isDefault)
+
+  return agent ? agentPageHref(agent) : `${SETTINGS_ROUTE}?agentProfile=default`
+}

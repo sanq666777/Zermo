@@ -21,6 +21,7 @@ const ORIGIN = 'https://creator.douyin.com';
 
 // 直连一旦因为平台改版失效，维护时按这个对照表直接定位，不用从头猜
 const STAGE_HINTS = {
+  security: '账号信息缺失：security-sdk 不在 cookie 里，重新扫码登录抖音',
   csrf: 'csrf token 拿不到：多半是登录态失效，或平台换了 csrf 接口（原来在 /aweme/v1/creator/homepage/module/ 的 x-ware-csrf-token 里）',
   auth: '上传授权拿不到：登录态失效，或 upload/auth 版本变了（当前用 v5）',
   user: '读不到账号 uid：登录态失效',
@@ -522,6 +523,9 @@ async function createPost({ cookie, csrf, vid, posterUri, title, text, visibilit
 async function selfCheck({ cookie }) {
   const started = Date.now();
   const steps = [];
+  const signed = clientSign(cookie);
+  steps.push({ name: 'security', ok: signed.ok, error: signed.error || '' });
+  if (!signed.ok) return finishCheck({ ok: false, stage: 'security', ms: Date.now() - started, steps, hint: STAGE_HINTS.security });
   const csrf = await getCsrfToken(cookie);
   steps.push({ name: 'csrf', ok: csrf.ok, error: csrf.error || '' });
   if (!csrf.ok) return finishCheck({ ok: false, stage: 'csrf', ms: Date.now() - started, steps, hint: STAGE_HINTS.csrf });
@@ -543,6 +547,10 @@ function finishCheck(res) {
 async function publishDirectInner(o) {
   const steps = [];
   const step = (name, data) => steps.push(Object.assign({ name, at: Date.now() }, data || {}));
+
+  const signed = clientSign(o.cookie);
+  if (!signed.ok) return { ok: false, stage: 'security', error: signed.error, steps };
+  step('security');
 
   const csrf = await getCsrfToken(o.cookie);
   if (!csrf.ok) return { ok: false, stage: 'csrf', error: csrf.error, steps };

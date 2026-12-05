@@ -1,12 +1,11 @@
 /**
- * Zero fork — the director's console window.
+ * Zero fork — the director's console backend for the embedded Agent-page TV.
  *
  * The console is a local CozyClay studio (a separate program, AGPL-3.0, installed on first use
  * by `scripts/director/studio.mjs`). Its page is the "editor" that every agent's director tools
- * drive, so there is exactly one, owned here: the left-rail entry shows it, and an agent that
- * needs the set before the person opened it asks for it hidden through `open-request.json`
- * (written by `scripts/director/bridge.mjs`). Closing the window only hides it, so the set
- * agents are building survives; quitting Zermo stops the studio.
+ * drive, so there is exactly one, owned here. The renderer embeds that page in a TV frame; turning
+ * the TV off calls `close()` and stops the studio and its headless fallback. Quitting Zermo calls
+ * `stop()` as a final cleanup.
  */
 
 import { spawn, spawnSync } from 'node:child_process'
@@ -57,6 +56,7 @@ export function createDirectorWindow(options: DirectorOptions) {
   let starting: Promise<void> | null = null
   let watcher: fs.FSWatcher | null = null
   let lastRequest = 0
+  let tvOff = false
 
   const runStudio = (verb: 'ensure' | 'install' | 'status' | 'stop') =>
     new Promise<string>((resolve, reject) => {
@@ -140,6 +140,7 @@ export function createDirectorWindow(options: DirectorOptions) {
   }
 
   const open = async (show: boolean) => {
+    tvOff = false
     if (!starting) {
       starting = runStudio('ensure')
         .then(() => undefined)
@@ -167,6 +168,22 @@ export function createDirectorWindow(options: DirectorOptions) {
     }
   }
 
+  const close = async () => {
+    // A TV that is off stays off: an agent writing open-request.json must not restart the studio
+    // behind the person's back. The request timestamp is still advanced so it cannot pile up.
+    tvOff = true
+    win?.destroy()
+    win = null
+    stopHeadlessFallback()
+
+    try {
+      await runStudio('stop')
+    } catch (error) {
+      log(`stop failed: ${error}`)
+      throw error
+    }
+  }
+
   const onRequest = () => {
     try {
       const request = JSON.parse(fs.readFileSync(requestFile, 'utf8')) as { at?: number; show?: boolean }
@@ -177,6 +194,9 @@ export function createDirectorWindow(options: DirectorOptions) {
       }
 
       lastRequest = at
+      if (tvOff) {
+        return
+      }
       void open(Boolean(request.show)).catch(error => log(`open failed: ${error}`))
     } catch {
       // Partially written or removed; the next change event reads it again.
@@ -240,6 +260,16 @@ export function createDirectorWindow(options: DirectorOptions) {
           return { ok: false, error: String(error instanceof Error ? error.message : error) }
         }
       })
+
+      ipcMain.handle('hermes:director:close', async () => {
+        try {
+          await close()
+
+          return { ok: true }
+        } catch (error) {
+          return { ok: false, error: String(error instanceof Error ? error.message : error) }
+        }
+      })
     },
     stop() {
       watcher?.close()
@@ -247,8 +277,7 @@ export function createDirectorWindow(options: DirectorOptions) {
       win?.destroy()
       win = null
       stopHeadlessFallback()
-      // The studio is only for this session: give its memory back on quit (synchronously, the
-      // process is about to exit).
+      // Quit is the last cleanup and cannot await: keep the synchronous stop here.
       spawnSync(findNode() ?? 'node', [studioScript, 'stop'], {
         env: { ...process.env, ZERMO_DIRECTOR_HOME: home },
         stdio: 'ignore',

@@ -11,12 +11,32 @@ import type { DesktopAgentRoster } from '@/global'
 export const $fleetRoster = atom<DesktopAgentRoster | null>(null)
 
 const FLEET_ROSTER_STALE_MS = 60_000
-// Focus/mount may retry a partial result sooner, but never on every event.
-const FLEET_ROSTER_RETRY_MS = 5_000
+// A dead gateway costs a 10-30s per-source dial. Retrying every 5s on focus made
+// every return to the window start another enumeration and could keep the main
+// process busy for seconds; only an explicit force (the user checking gateway
+// health) should pay that cost quickly.
+const FLEET_ROSTER_RETRY_MS = 60_000
 
 let fetchedAt = 0
 let inflight: null | Promise<void> = null
 let forcedRefresh: null | Promise<void> = null
+// A cold gateway boot once loses the 10s roster race. Let the sidebar repair
+// that one race without forcing a dial on every later gateway-open event.
+let coldBootRecoveryDone = false
+
+export function shouldRecoverColdBootRoster(): boolean {
+  if (coldBootRecoveryDone) {
+    return false
+  }
+
+  return !!$fleetRoster.get()?.sources.some(
+    source => source.connectionId === 'local' && !source.reachable && source.error === 'timed out'
+  )
+}
+
+export function markColdBootRecovered(): void {
+  coldBootRecoveryDone = true
+}
 
 export async function refreshFleetRoster(options: { force?: boolean } = {}): Promise<void> {
   const bridge = window.hermesDesktop?.getAgentRoster
@@ -70,4 +90,5 @@ export function _resetFleetRosterForTests(): void {
   fetchedAt = 0
   inflight = null
   forcedRefresh = null
+  coldBootRecoveryDone = false
 }

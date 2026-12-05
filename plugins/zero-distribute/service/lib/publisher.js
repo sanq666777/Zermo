@@ -235,20 +235,28 @@ async function createJob(opts) {
     return t
   })
   store.writeJob(job)
-  if (dryRun) {
-    for (const t of job.targets) {
-      if (t.status === 'unsupported') continue
-      const acc = accounts.find((a) => a.id === t.accountId)
-      const st = await platforms.deepStatus(acc)
+  for (const t of job.targets) {
+    if (t.status === 'unsupported') continue
+    const acc = accounts.find((a) => a.id === t.accountId)
+    const st = await platforms.deepStatus(acc)
+    if (dryRun) {
       t.dryRun = true
       t.status = st.loggedIn ? 'dry_run' : 'need_login'
       t.step = st.loggedIn
         ? '演练通过：在真浏览器里确认登录态有效，文案和视频已校验（没有上传）'
         : '演练发现登录态失效：' + (st.error || '需要重新扫码')
+      continue
     }
-    job.state = 'finished'
-    job.finishedAt = new Date().toISOString()
-    store.writeJob(job)
+    if (!st.loggedIn) {
+      t.status = 'need_login'
+      t.step = '发布前核对登录态失败：' + (st.error || '需要重新扫码')
+      t.failedBeforeStart = true
+    }
+  }
+  job.state = 'finished'
+  job.finishedAt = new Date().toISOString()
+  store.writeJob(job)
+  if (dryRun || job.targets.every((t) => t.failedBeforeStart || t.status === 'unsupported')) {
     return { ok: true, job }
   }
   setImmediate(() => processJob(job).catch(() => {}))
@@ -261,7 +269,7 @@ async function processJob(job) {
   store.writeJob(job)
   const accounts = store.readAccounts()
   for (const target of job.targets) {
-    if (target.status === 'unsupported') continue
+    if (target.status === 'unsupported' || target.failedBeforeStart) continue
     const account = accounts.find((a) => a.id === target.accountId)
     if (!account) {
       patchTarget(job, target.key, { status: 'failed', step: '账号已被删除' })
@@ -324,6 +332,8 @@ function summary(job) {
       platformLabel: t.platformLabel,
       status: t.status,
       step: t.step,
+      hint: t.hint || '',
+      failedBeforeStart: !!t.failedBeforeStart,
       mode: t.mode,
       title: t.title,
       postUrl: t.postUrl || '',

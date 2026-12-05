@@ -127,7 +127,15 @@ async function route(req, res, url) {
 
   if (req.method === 'GET' && p === '/accounts') {
     const mode = q.get('status') === 'deep' ? 'deep' : 'shallow'
-    return json(res, 200, { ok: true, accounts: await accountsWithStatus(mode) })
+    const accounts = await accountsWithStatus(mode)
+    if (mode === 'shallow') {
+      // Cookie presence alone used to show 已登录 on accounts that could not
+      // publish at all. Keep the instant answer, but never call it a success.
+      for (const acc of accounts) {
+        if (acc.loggedIn && (!acc.nickname || !acc.avatar)) acc.loginUnverified = true
+      }
+    }
+    return json(res, 200, { ok: true, accounts })
   }
 
   if (req.method === 'POST' && p === '/accounts/add') {

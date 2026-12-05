@@ -443,8 +443,9 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
       return () => ipcRenderer.removeListener('hermes:minimize-to-tray:changed', listener)
     }
   },
-  // Zero fork: show the director's console window (local 3D previs studio).
+  // Zero fork: show the director's console (embedded TV panel) and stop its studio when the TV closes.
   openDirector: () => ipcRenderer.invoke('hermes:director:open'),
+  closeDirector: () => ipcRenderer.invoke('hermes:director:close'),
   directorStatus: () => ipcRenderer.invoke('hermes:director:status'),
   installDirector: () => ipcRenderer.invoke('hermes:director:install'),
   setDisableF12: blocked => ipcRenderer.send('hermes:devtools:disable-f12', blocked),

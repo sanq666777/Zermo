@@ -190,17 +190,49 @@ async function firstPage(ctx) {
 async function readIdentity(page) {
   try {
     const v = await page.evaluate(() => {
-      const sels = [
-        '.account-name', '.user-name', '.nickname', '.finder-nickname', '.name',
-        '[class*="nickname"]', '[class*="account-name"]', '[class*="userName"]'
-      ]
-      for (const s of sels) {
-        const el = document.querySelector(s)
-        const t = el && (el.textContent || '').trim()
-        if (t && t.length <= 40) return t
+      const clean = (text) =>
+        String(text || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+      const plausible = (text) => {
+        const t = clean(text)
+        return t && t.length <= 40 && !/^(登录|登陆|扫码|下载客户端|创作者中心|首页|发布视频|内容管理)$/.test(t)
       }
-      const img = document.querySelector('img[class*="avatar"], .avatar img, [class*="avatar"] img')
-      return { name: '', avatar: img ? img.src : '' }
+      const nameSels = [
+        '.account-name', '.user-name', '.nickname', '.finder-nickname',
+        '[class*="nickname"]', '[class*="account-name"]', '[class*="userName"]',
+        '[class*="user-name"]', '[data-e2e*="nickname"]', '[title]'
+      ]
+      let name = ''
+      for (const s of nameSels) {
+        for (const el of Array.from(document.querySelectorAll(s)).slice(0, 30)) {
+          const text = clean(el.textContent || el.getAttribute('title') || '')
+          if (plausible(text)) {
+            name = text
+            break
+          }
+        }
+        if (name) break
+      }
+      if (!name && document.title) {
+        const title = clean(document.title)
+        const parts = title.split(/[|｜·—-]/).map(clean).filter(plausible)
+        name = parts[0] || ''
+      }
+      const avatarSels = [
+        'img[class*="avatar"]', '.avatar img', '[class*="avatar"] img',
+        '[class*="head"] img', '[class*="user"] img', '[data-e2e*="avatar"] img'
+      ]
+      let avatar = ''
+      for (const s of avatarSels) {
+        const img = document.querySelector(s)
+        const src = img && (img.currentSrc || img.src || img.getAttribute('data-src') || '')
+        if (src) {
+          avatar = src
+          break
+        }
+      }
+      return { name, avatar }
     })
     if (typeof v === 'string') return { name: v, avatar: '' }
     return { name: (v && v.name) || '', avatar: (v && v.avatar) || '' }

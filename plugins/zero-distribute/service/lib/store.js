@@ -113,7 +113,7 @@ function publicAccount(acc) {
   return {
     id: acc.id,
     platform: acc.platform,
-    name: acc.name,
+    name: acc.nickname || acc.name,
     nickname: acc.nickname || '',
     avatar: acc.avatar || '',
     createdAt: acc.createdAt || ''

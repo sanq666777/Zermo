@@ -35,6 +35,7 @@ interface Account {
   nickname?: string
   platform: string
   statusError?: string
+  loginUnverified?: boolean
 }
 
 interface JobTarget {
@@ -44,6 +45,7 @@ interface JobTarget {
   platform: string
   platformLabel?: string
   postUrl?: string
+  hint?: string
   status: string
   step?: string
   title?: string
@@ -297,6 +299,14 @@ function AccountRow({
       <span className="min-w-0 flex-1 truncate text-xs text-foreground">{account.nickname || account.name}</span>
       {pending ? (
         <span className="shrink-0 text-[0.625rem] text-amber-500">等待扫码</span>
+      ) : account.loggedIn === true && account.loginUnverified ? (
+        <button
+          className="shrink-0 rounded px-1.5 py-0.5 text-[0.625rem] text-amber-500 transition-colors hover:bg-(--ui-control-hover-background)"
+          onClick={onLogin}
+          type="button"
+        >
+          重新登录
+        </button>
       ) : account.loggedIn === true ? (
         <span className="shrink-0 text-[0.625rem] text-emerald-500">已登录</span>
       ) : known ? (
@@ -956,6 +966,9 @@ export function ZeroPublishPage() {
                                   {targetLabel(target)}
                                 </span>
                               </div>
+                              {target.hint ? (
+                                <span className="pl-4 text-[0.625rem] leading-relaxed text-amber-500/90">{target.hint}</span>
+                              ) : null}
                               {(target.warnings || []).map(warning => (
                                 <span className="pl-4 text-[0.625rem] leading-relaxed text-amber-500/90" key={warning}>
                                   {warning}
@@ -1002,21 +1015,23 @@ export function ZeroPublishPage() {
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-xs text-foreground">{account.nickname || account.name}</div>
                         <div className="text-[0.625rem] text-(--ui-text-tertiary)">
-                          {account.loggedIn === true
-                            ? '已登录'
-                            : account.loggedIn === false
-                              ? '未登录'
-                              : '登录态待核对'}
+                          {account.loggedIn === true && account.loginUnverified
+                            ? '登录态待核对'
+                            : account.loggedIn === true
+                              ? '已登录'
+                              : account.loggedIn === false
+                                ? '未登录'
+                                : '登录态待核对'}
                         </div>
                       </div>
-                      {account.loggedIn !== true && (
+                      {(account.loggedIn !== true || account.loginUnverified) && (
                         <button
                           className="shrink-0 rounded-md border border-(--ui-stroke-secondary) px-2 py-1 text-[0.625rem] text-(--ui-text-secondary) hover:bg-(--ui-control-hover-background) hover:text-foreground disabled:opacity-50"
                           disabled={loggingIn === account.id}
                           onClick={() => void login(account)}
                           type="button"
                         >
-                          {loggingIn === account.id ? '等待扫码…' : '登录'}
+                          {loggingIn === account.id ? '等待扫码…' : account.loginUnverified ? '重新登录' : '登录'}
                         </button>
                       )}
                       <button

@@ -461,6 +461,7 @@ declare global {
       setKeepAwake?: (mode: KeepAwakeMode) => void
       onKeepAwakeOffer?: (callback: () => void) => () => void
       openDirector?: () => Promise<{ ok: boolean; error?: string }>
+      closeDirector?: () => Promise<{ ok: boolean; error?: string }>
       directorStatus?: () => Promise<{
         ok: boolean
         installed?: boolean

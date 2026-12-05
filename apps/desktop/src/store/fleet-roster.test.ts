@@ -63,7 +63,7 @@ describe('fleet roster recovery', () => {
     expect($fleetRoster.get()).toBe(recovered)
   })
 
-  it('retries incomplete rosters before the normal stale window without a focus-event hot loop', async () => {
+  it('does not retry an unreachable roster on every focus event', async () => {
     vi.useFakeTimers()
     const getAgentRoster = vi.fn().mockResolvedValueOnce(unreachable).mockResolvedValue(recovered)
     vi.stubGlobal('window', { hermesDesktop: { getAgentRoster } })
@@ -73,13 +73,15 @@ describe('fleet roster recovery', () => {
     expect(getAgentRoster).toHaveBeenCalledTimes(1)
     expect($fleetRoster.get()).toBe(unreachable)
 
+    // A dead source costs a 10-30s dial. Ordinary focus/visibility refreshes
+    // now share the normal stale window; explicit health checks still force.
     await vi.advanceTimersByTimeAsync(5_000)
     await Promise.all([refreshFleetRoster(), refreshFleetRoster()])
-    expect(getAgentRoster).toHaveBeenCalledTimes(2)
-    expect($fleetRoster.get()).toBe(recovered)
+    expect(getAgentRoster).toHaveBeenCalledTimes(1)
 
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(60_000)
     await refreshFleetRoster()
     expect(getAgentRoster).toHaveBeenCalledTimes(2)
+    expect($fleetRoster.get()).toBe(recovered)
   })
 })

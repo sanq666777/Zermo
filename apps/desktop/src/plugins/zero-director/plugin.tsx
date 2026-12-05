@@ -1,8 +1,9 @@
 /**
- * Zero director's console — the left-rail door into the local 3D previs studio.
+ * Zero director's console — a TV set embedded in the Agent page's lower area.
  *
- * The studio runs in its own window (one per computer) because every agent's director tools
- * drive that same page; this route only opens it and says what it is for.
+ * The studio runs locally (one per computer) and every agent's director tools drive that same
+ * page. The left-rail entry and palette action open the Agent page and turn the TV on; turning it
+ * off stops the studio instead of leaving a hidden window and backend running.
  */
 
 import {
@@ -10,15 +11,24 @@ import {
   host,
   PALETTE_AREA,
   type PaletteContribution,
-  type RouteContribution,
   ROUTES_AREA,
+  type RouteContribution,
   SIDEBAR_NAV_AREA,
   type SidebarNavContribution
 } from '@hermes/plugin-sdk'
 
-import { ZeroDirectorPage } from './page'
+import { $lastViewedAgent, agentPageHref, pickLandingAgent } from '@/app/agent-settings/landing'
+import { $fleetRoster } from '@/store/fleet-roster'
 
-const PATH = '/director'
+import { $directorTvOpen } from './state'
+
+function openDirectorTv() {
+  const roster = $fleetRoster.get()
+  const agent = pickLandingAgent(roster?.agents ?? [], $lastViewedAgent.get(), () => false)
+
+  host.navigate(agent ? agentPageHref(agent) : '/settings?agentProfile=default')
+  $directorTvOpen.set(true)
+}
 
 const plugin: HermesPlugin = {
   id: 'zero-director',
@@ -30,14 +40,23 @@ const plugin: HermesPlugin = {
       {
         id: 'page',
         area: ROUTES_AREA,
-        data: { path: PATH } satisfies RouteContribution,
-        render: () => <ZeroDirectorPage />
+        data: { path: '/director' } satisfies RouteContribution,
+        render: () => null
       },
       {
         id: 'nav',
         area: SIDEBAR_NAV_AREA,
         order: 46,
-        data: { codicon: 'device-camera-video', label: '导演台', path: PATH } satisfies SidebarNavContribution
+        data: {
+          codicon: 'device-camera-video',
+          label: '导演台',
+          // The TV lives in the Agent page's empty lower area. Point the rail at that page
+          // (not /director, whose route deliberately renders nothing) so a click reaches it.
+          path: agentPageHref({
+            connectionId: $fleetRoster.get()?.agents.find(agent => agent.profile === 'zero')?.connectionId ?? null,
+            profile: 'zero'
+          })
+        } satisfies SidebarNavContribution
       },
       {
         id: 'open',
@@ -46,7 +65,7 @@ const plugin: HermesPlugin = {
           id: 'zero-director.open',
           label: '导演台',
           keywords: ['director', 'previs', 'storyboard', 'camera', '导演', '分镜', '机位', '预演'],
-          run: () => host.navigate(PATH)
+          run: openDirectorTv
         } satisfies PaletteContribution
       }
     ])

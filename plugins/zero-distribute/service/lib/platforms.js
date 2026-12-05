@@ -93,14 +93,10 @@ async function login(account, { timeoutMs = 300000 } = {}) {
   if (!ok) {
     return { ok: false, needLogin: true, error: '等待扫码超时（' + Math.round(timeoutMs / 1000) + ' 秒），窗口还开着可以继续扫', url: seenUrl }
   }
-  await new Promise((r) => setTimeout(r, 2500))
-  const identity = await browser.readIdentity(page)
-  const patch = {}
-  if (identity.name) patch.nickname = identity.name
-  if (identity.avatar) patch.avatar = identity.avatar
-  if (Object.keys(patch).length) store.updateAccount(account.id, patch)
   await browser.closeAccount(account.id)
-  return { ok: true, ...shallowStatus({ ...account, ...patch }), nickname: patch.nickname || '', avatar: patch.avatar || '', url: seenUrl }
+  const fresh = store.readAccounts().find((a) => a.id === account.id) || account
+  const patch = await refreshIdentity(fresh)
+  return { ok: true, ...shallowStatus({ ...fresh, ...(patch || {}) }), nickname: (patch && patch.nickname) || fresh.nickname || '', avatar: (patch && patch.avatar) || fresh.avatar || '', url: seenUrl }
 }
 
 async function logout(account) {
@@ -325,11 +321,19 @@ async function refreshIdentity(account) {
     const ctx = await prepare(account)
     if (!ctx.ok) return null
     const page = await browser.firstPage(ctx)
-    if (s.dataUrl) {
-      await page.goto(s.dataUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
+    const identity = { name: '', avatar: '' }
+    const identityUrls = [s.dataUrl, s.uploadUrl].filter(Boolean)
+    for (const target of identityUrls) {
+      try { await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 30000 }) } catch {}
+      for (let i = 0; i < 6; i++) {
+        await page.waitForTimeout(700)
+        const found = await browser.readIdentity(page)
+        identity.name = identity.name || found.name
+        identity.avatar = identity.avatar || found.avatar
+        if (identity.name && identity.avatar) break
+      }
+      if (identity.name && identity.avatar) break
     }
-    await page.waitForTimeout(1800)
-    const identity = await browser.readIdentity(page)
     const name = String(identity.name || '').trim()
     const avatar = String(identity.avatar || '').trim()
     const patch = {}
