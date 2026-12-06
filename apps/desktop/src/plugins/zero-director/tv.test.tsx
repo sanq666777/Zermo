@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { $directorTvOpen } from './state'
 import { DirectorTv } from './page'
 
-describe('director TV', () => {
+describe('director console page', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     $directorTvOpen.set(true)
@@ -37,7 +37,8 @@ describe('director TV', () => {
     })
 
     expect(window.hermesDesktop?.closeDirector).toHaveBeenCalledTimes(1)
-    expect(screen.getByLabelText('导演台').getAttribute('data-closing')).toBe('true')
+    // The CRT collapse plays on the inner TV set, not the page container.
+    expect(screen.getByLabelText('导演台').querySelector('.director-tv')?.getAttribute('data-closing')).toBe('true')
 
     await act(async () => {
       vi.advanceTimersByTime(700)
@@ -45,8 +46,8 @@ describe('director TV', () => {
     })
 
     expect($directorTvOpen.get()).toBe(false)
-    // The TV is off but the panel stays: the director is not a persistent surface, so a closed TV
-    // shows the button to turn it back on, not nothing.
+    // The TV is off but the page stays: the director is not a persistent surface, so a closed TV
+    // shows the button to turn it back on.
     expect(screen.getByRole('button', { name: '打开导演台' })).toBeDefined()
   })
 

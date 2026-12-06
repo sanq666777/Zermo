@@ -1,11 +1,58 @@
-/* Agent-page director TV: a small CRT set embedded under the overview grid.
+/* Director console page: a standalone surface like the publish center.
+   The TV is a CRT set that stays off until 打开导演台 is pressed.
    The closing animation is two old-TV behaviors: horizontal tear/flash, then
    the picture collapsing to a bright scanline before the set goes dark. */
+
+.director-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.director-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.director-page-title {
+  margin: 0 0 6px;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--ui-text-primary, var(--ui-text-foreground));
+}
+
+.director-page-desc {
+  margin: 0;
+  max-width: 60ch;
+  color: var(--ui-text-tertiary);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
+.director-page-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.director-tv-button-primary {
+  border-color: var(--ui-accent, #3fb950);
+  color: var(--ui-text-primary, var(--ui-text-foreground));
+}
+
+.director-tv-hint {
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--ui-text-quaternary);
+}
 
 .director-tv {
   position: relative;
   min-width: 0;
-  margin-top: 24px;
   border: 1px solid var(--ui-stroke-secondary);
   border-radius: 18px;
   background: #0a0a0c;

@@ -63,7 +63,6 @@ import { useAgentSettingsEditorCopy } from './settings-copy'
 import { agentCapabilityCounts } from './settings-counts'
 import { AgentSettingsEditor } from './settings-editor'
 import { agentConnectorsHref, isAgentConnectorsLink } from './settings-routes'
-import { DirectorTv } from '../../plugins/zero-director/page'
 
 interface AgentSettingsViewProps extends SettingsPageProps {
   /** Resolved once, on entry (entry.tsx): every read, write and cache key below uses this identity. */
@@ -689,7 +688,6 @@ function AgentSettingsContent({
               </Section>
             </div>
           </div>
-          <DirectorTv />
         </div>
       )}
       </div>

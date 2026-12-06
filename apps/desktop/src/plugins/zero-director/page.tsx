@@ -17,8 +17,16 @@ type State =
 const STUDIO_URL = 'http://127.0.0.1:5180/app/'
 const CLOSE_ANIMATION_MS = 650
 
-/** The director as a TV set on the Agent page: opening starts the local studio, turning it off
- *  plays the CRT failure and stops the studio. It never opens a second window. */
+const DESCRIPTION = '本机 3D 预演棚：智能体先摆场景、站位和机位，核对没有穿帮，再出提示词。所有智能体共用这一个棚，你在这里看到的就是它正在预演的画面。'
+
+/**
+ * The director's console — its own page, like the publish center.
+ *
+ * Every agent's director tools drive the same local studio, so there is exactly one screen here.
+ * The TV is not a persistent surface: it stays off until 打开导演台 is pressed, and 关电视 stops the
+ * studio instead of leaving a hidden backend running. The agent calling the director is silent — no
+ * window, no navigation, nothing shown until the user opens this page.
+ */
 export function DirectorTv() {
   const open = useStore($directorTvOpen)
   const [state, setState] = useState<State>({ kind: 'checking' })
@@ -128,26 +136,6 @@ export function DirectorTv() {
     }
   }, [bridge])
 
-  // The TV is off (the director is not a persistent surface): show a compact button to turn it on.
-  if (!open && state.kind === 'checking') {
-    return (
-      <section aria-label="导演台" className="director-tv">
-        <div className="director-tv-screen director-tv-message">
-          <div>
-            <div>导演台没开</div>
-            <button onClick={() => void turnOn()} type="button">
-              打开导演台
-            </button>
-          </div>
-        </div>
-      </section>
-    )
-  }
-
-  if (!open) {
-    return null
-  }
-
   const closing = state.kind === 'closing'
   const status =
     state.kind === 'checking'
@@ -163,34 +151,63 @@ export function DirectorTv() {
               : '智能体和你看到的是同一个棚'
 
   return (
-    <section aria-label="导演台" className="director-tv" data-closing={closing ? 'true' : undefined}>
-      <div className="director-tv-screen">
-        {state.kind === 'open' ? (
-          <webview
-            className="director-tv-frame"
-            src={STUDIO_URL}
-            webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"
-          />
-        ) : (
-          <div className="director-tv-message">
-            <div>
-              <div>{status}</div>
-              {(state.kind === 'not-installed' || (state.kind === 'error' && !state.installed)) && (
-                <button onClick={() => void install()} type="button">
-                  一键安装
-                </button>
-              )}
+    <section aria-label="导演台" className="director-page">
+      <header className="director-page-head">
+        <div>
+          <h1 className="director-page-title">导演台</h1>
+          <p className="director-page-desc">{DESCRIPTION}</p>
+        </div>
+        <div className="director-page-actions">
+          {open && (
+            <button className="director-tv-button" disabled={closing} onClick={() => void turnOff()} type="button">
+              关电视
+            </button>
+          )}
+          {!open && (
+            <button className="director-tv-button director-tv-button-primary" onClick={() => void turnOn()} type="button">
+              打开导演台
+            </button>
+          )}
+        </div>
+      </header>
+
+      <section
+        className="director-tv"
+        data-closing={closing ? 'true' : undefined}
+        data-off={!open ? 'true' : undefined}
+      >
+        <div className="director-tv-screen">
+          {!open ? (
+            <div className="director-tv-message">
+              <div>
+                <div>导演台没开</div>
+                <div className="director-tv-hint">点上面的「打开导演台」接通本机预演棚。</div>
+              </div>
             </div>
-          </div>
-        )}
-      </div>
-      <div className="director-tv-bar">
-        <span className="director-tv-dot" />
-        <span className="director-tv-status">导演台 · {status}</span>
-        <button className="director-tv-button" disabled={closing} onClick={() => void turnOff()} type="button">
-          关电视
-        </button>
-      </div>
+          ) : state.kind === 'open' ? (
+            <webview
+              className="director-tv-frame"
+              src={STUDIO_URL}
+              webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"
+            />
+          ) : (
+            <div className="director-tv-message">
+              <div>
+                <div>{status}</div>
+                {(state.kind === 'not-installed' || (state.kind === 'error' && !state.installed)) && (
+                  <button onClick={() => void install()} type="button">
+                    一键安装
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="director-tv-bar">
+          <span className="director-tv-dot" />
+          <span className="director-tv-status">导演台 · {status}</span>
+        </div>
+      </section>
     </section>
   )
 }

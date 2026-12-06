@@ -1,9 +1,11 @@
 /**
- * Zero director's console — a TV set embedded in the Agent page's lower area.
+ * Zero director's console — a standalone page like the publish center.
  *
  * The studio runs locally (one per computer) and every agent's director tools drive that same
- * page. The left-rail entry and palette action open the Agent page and turn the TV on; turning it
- * off stops the studio instead of leaving a hidden window and backend running.
+ * screen. The left-rail entry lands on the director page; the TV stays off until 打开导演台 is
+ * pressed. Turning it off stops the studio instead of leaving a hidden backend running. The agent
+ * calling the director is silent — no window, no navigation, nothing shown until the user opens
+ * this page.
  */
 
 import {
@@ -17,7 +19,9 @@ import {
   type SidebarNavContribution
 } from '@hermes/plugin-sdk'
 
-import { directorAgentPageHref, openDirectorTv } from './nav'
+import { DirectorTv } from './page'
+
+const PATH = '/director'
 
 const plugin: HermesPlugin = {
   id: 'zero-director',
@@ -29,8 +33,8 @@ const plugin: HermesPlugin = {
       {
         id: 'page',
         area: ROUTES_AREA,
-        data: { path: '/director' } satisfies RouteContribution,
-        render: () => null
+        data: { path: PATH } satisfies RouteContribution,
+        render: () => <DirectorTv />
       },
       {
         id: 'nav',
@@ -39,10 +43,10 @@ const plugin: HermesPlugin = {
         data: {
           codicon: 'device-camera-video',
           label: '导演台',
-          // The TV lives in the Agent page's empty lower area. Point the rail at that page, tagged
-          // with director=1 so the page lights the TV the moment it lands (not /director, whose route
-          // deliberately renders nothing), so a plain click shows the screen without a second press.
-          path: directorAgentPageHref()
+          // A standalone page: the rail lands on the director console directly, like the publish
+          // center. The TV is off until its button is pressed (the director is not a persistent
+          // surface, and the agent calling it stays silent).
+          path: PATH
         } satisfies SidebarNavContribution
       },
       {
@@ -52,7 +56,7 @@ const plugin: HermesPlugin = {
           id: 'zero-director.open',
           label: '导演台',
           keywords: ['director', 'previs', 'storyboard', 'camera', '导演', '分镜', '机位', '预演'],
-          run: () => openDirectorTv(host.navigate)
+          run: () => host.navigate(PATH)
         } satisfies PaletteContribution
       }
     ])
