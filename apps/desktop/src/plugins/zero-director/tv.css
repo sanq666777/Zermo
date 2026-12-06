@@ -157,6 +157,21 @@
   color: var(--ui-text-secondary);
 }
 
+/* "导演台没开" hint row: sits above the TV frame (outside the screen), with the open button
+   right after the grey label text. */
+.director-tv-off-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ui-text-tertiary);
+  font-size: 0.8125rem;
+}
+
+.director-tv-off-hint button {
+  padding: 5px 14px;
+  font-size: 0.8125rem;
+}
+
 /* Corner drag handle: a small triangle in the bottom-right, visible only when the TV is on. */
 .director-tv-resize {
   position: absolute;

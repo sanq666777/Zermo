@@ -164,20 +164,26 @@ export function DirectorTv() {
         </div>
       </header>
 
+      {!open && (
+        <div className="director-tv-off-hint">
+          <span>导演台没开</span>
+          <button
+            className="director-tv-button director-tv-button-primary"
+            onClick={() => void turnOn()}
+            type="button"
+          >
+            打开导演台
+          </button>
+        </div>
+      )}
+
       <section
         className="director-tv"
         data-off={!open ? 'true' : undefined}
         style={{ width: `${size.w}px`, height: `${size.h}px` }}
       >
         <div className="director-tv-screen">
-          {!open ? (
-            <div className="director-tv-message">
-              <div>
-                <div>导演台没开</div>
-                <div className="director-tv-hint">点下方的「打开导演台」接通本机预演棚。</div>
-              </div>
-            </div>
-          ) : state.kind === 'open' ? (
+          {state.kind === 'open' ? (
             <webview
               className="director-tv-frame"
               src={STUDIO_URL}
@@ -203,15 +209,6 @@ export function DirectorTv() {
             {open && (
               <button className="director-tv-button" onClick={() => void turnOff()} type="button">
                 关电视
-              </button>
-            )}
-            {!open && (
-              <button
-                className="director-tv-button director-tv-button-primary"
-                onClick={() => void turnOn()}
-                type="button"
-              >
-                打开导演台
               </button>
             )}
           </div>
