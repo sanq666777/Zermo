@@ -843,7 +843,11 @@ def _profile_within_creation_window(profile_dir: Path) -> bool:
 def cross_profile_denied(filepath: str | Path, *, root: str | Path | None = None,
                          actor_home: str | Path | None = None,
                          actor: str | None = None) -> str | None:
-    """机器人只能写自己的 profile；共享层由 memory 工具按目标专门管。"""
+    """机器人只能写自己的档案；共享层由 memory 工具按目标专门管。
+
+    层级：hermes（default）与 zero 是同级，互不改对方档案；二者都是所有新建机器人的上级，
+    可随时改下级档案。下级（新建机器人）之间同级，互不修改。
+    """
     base = Path(root) if root is not None else get_default_hermes_root()
     home = Path(actor_home) if actor_home is not None else get_hermes_home()
     if actor is None:
@@ -856,22 +860,37 @@ def cross_profile_denied(filepath: str | Path, *, root: str | Path | None = None
         return message
 
     if actor in ("default", "zero"):
-        # Both main bots write their own home freely, build new profiles, and cannot
-        # edit another profile outside its 10-minute creation window.
+        # The two main bots are peers to each other and superiors to every bot they built.
+        # Each writes its own home; neither may edit the other's profile, but both may edit
+        # their subordinates' (the bots built under them).
+        peer = "zero" if actor == "default" else "default"
         profiles = base / "profiles"
-        if _under(filepath, profiles):
-            for profile in (profiles.iterdir() if profiles.is_dir() else []):
+        target_profile_name = None
+        if profiles.is_dir():
+            for profile in profiles.iterdir():
                 if not (profile.is_dir() and not profile.name.startswith(".")):
                     continue
-                if not _under(filepath, profile):
-                    continue
-                if _norm(profile) == _norm(home):
-                    # The actor's own profile is always writable, however old it is.
-                    continue
-                if _profile_within_creation_window(profile):
-                    return None
-                return _deny(f"越权：主机器人也不能改别的机器人的档案（{profile.name}）。"
-                             "要改先告诉主人；刚创建不满 10 分钟、正在建的档案可以直接写。")
+                if _under(filepath, profile):
+                    target_profile_name = profile.name
+                    break
+        if target_profile_name is not None:
+            if target_profile_name == actor:
+                # The actor's own profile is always writable, however old it is.
+                return None
+            if target_profile_name == peer:
+                return _deny(f"越权：`{actor}` 与 `{peer}` 是同级，不能修改对方的档案。"
+                             "需要改先告诉主人，由主人决定。")
+            # A subordinate bot built under this main bot: the superior may edit it.
+            return None
+        # Target is not inside a named profile. The shared layer stays writable by main bots
+        # (managed through the memory tools); the default (hermes) root home is a peer for zero.
+        if _under(filepath, base / SHARED_DIRNAME):
+            return None
+        if _under(filepath, base):
+            if actor == "default":
+                return None
+            return _deny(f"越权：`{actor}` 与 `default` 是同级，不能修改对方的档案。"
+                         "需要改先告诉主人，由主人决定。")
         return None
     if _under(filepath, base / SHARED_DIRNAME):
         return _deny("越权：不能直接写共享记忆。补画像用 memory 的 target='user'，"
