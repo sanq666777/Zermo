@@ -177,7 +177,11 @@ export function DirectorTv() {
         data-off={!open ? 'true' : undefined}
       >
         <div className="director-tv-screen">
-          {!open ? (
+          {state.kind === 'closing' ? (
+            // Keep the set dark through the glitch: the collapse animation plays on the black screen
+            // so it reads as a TV tearing out, not a text panel swapping away.
+            <div className="director-tv-closing-screen" aria-hidden="true" />
+          ) : !open ? (
             <div className="director-tv-message">
               <div>
                 <div>导演台没开</div>

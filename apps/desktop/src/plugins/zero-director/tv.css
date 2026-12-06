@@ -67,7 +67,8 @@
 
 .director-tv-screen {
   position: relative;
-  height: clamp(260px, 38vh, 520px);
+  height: clamp(420px, 68vh, 760px);
+  min-height: 420px;
   background: #0a0a0c;
   overflow: hidden;
 }
@@ -155,6 +156,91 @@
   border-radius: 6px;
   padding: 6px 14px;
   color: var(--ui-text-secondary);
+}
+
+/* The dark screen the CRT collapses on: pure black so the glitch reads as the picture tearing
+   out, not a text panel swapping away. A tearing scanline overlay gives the fault feel. */
+.director-tv-closing-screen {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #0a0a0c;
+}
+
+.director-tv-closing-screen::before {
+  content: '';
+  position: absolute;
+  inset: -20% -5%;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 6px,
+    rgb(120 180 255 / 14%) 6px,
+    rgb(255 80 120 / 10%) 7px,
+    transparent 8px
+  );
+  animation: director-tv-tear 620ms steps(10) both;
+}
+
+.director-tv-closing-screen::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 45%;
+  height: 2px;
+  background: rgb(255 255 255 / 80%);
+  box-shadow: 0 0 18px 4px rgb(255 255 255 / 55%);
+  animation: director-tv-flash 620ms ease-out both;
+}
+
+@keyframes director-tv-tear {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0.9;
+  }
+  20% {
+    transform: translate(5px, -6px);
+    opacity: 1;
+  }
+  40% {
+    transform: translate(-7px, 8px);
+    opacity: 0.85;
+  }
+  60% {
+    transform: translate(6px, -4px);
+    opacity: 1;
+  }
+  80% {
+    transform: translate(-4px, 10px);
+    opacity: 0.6;
+  }
+  100% {
+    transform: translate(0, 24px);
+    opacity: 0;
+  }
+}
+
+@keyframes director-tv-flash {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+    height: 3px;
+  }
+  45% {
+    opacity: 0.8;
+    height: 1px;
+  }
+  70% {
+    opacity: 1;
+    height: 2px;
+  }
+  100% {
+    opacity: 0;
+    height: 0;
+  }
 }
 
 @keyframes director-tv-off {
