@@ -2571,6 +2571,11 @@ class ContextCompressor(
         # latch: the next response supplies usage or enables the usage-less fallback.
         self.last_prompt_tokens = self.last_completion_tokens = self.last_total_tokens = 0
         self._reset_real_usage_pairing()
+        # A real runtime switch (not a same-runtime recompute): arm one non-deferring preflight so
+        # the first turn under the new window compacts before it overruns, instead of skipping the
+        # compression update_model just zeroed the evidence for (#23767).
+        if runtime_changed:
+            self._defer_preflight_after_model_switch = True
         # Strikes were judged against the previous threshold; void them durably too.
         self._record_ineffective_compression_verdict(0)
         self._prellm_skip_count = 0
@@ -2715,6 +2720,12 @@ class ContextCompressor(
         self.min_tail_user_messages = min_tail_user_messages
         self.summary_target_ratio = max(0.10, min(summary_target_ratio, 0.80))
         self.quiet_mode = quiet_mode
+        # Set on a model switch: the new model's first preflight must NOT defer to real usage
+        # (update_model zeroes last_real_prompt_tokens, which would otherwise make
+        # should_defer_preflight_to_real_usage() skip a compression the smaller window needs).
+        # Consumed by the first preflight check, which then runs should_compress() against the
+        # new threshold — over threshold it compacts, under it it passes. Normal defer resumes after.
+        self._defer_preflight_after_model_switch = False
         # Usable input = context_length - max_tokens; only a positive int counts as a reservation.
         self.max_tokens = self._coerce_max_tokens(max_tokens)
         # True: summary failure aborts (messages unchanged); False: insert deterministic handoff and drop middle.
@@ -2776,6 +2787,9 @@ class ContextCompressor(
         self._apply_real_prompt_verdict()
         # Consume the flag once real usage arrives even without prompt_tokens, so it can't stay armed.
         self._verify_compaction_cleared_threshold = self.awaiting_real_usage_after_compression = False
+        # Real usage has now anchored the new model: the switch-protection preflight is no longer
+        # needed, restore the normal defer optimization.
+        self._defer_preflight_after_model_switch = False
 
     def _apply_real_prompt_verdict(self) -> None:
         """Pair the real prompt count with its rough estimate and judge the armed compaction verdict."""
@@ -2853,8 +2867,18 @@ class ContextCompressor(
         transcript the anchor does not cover (first request, rewind/edit-resend, reloaded history):
         the next response re-anchors it. It never defers once the provider has proven it omits
         usage, or the estimate would be the only signal and compression could never fire (#2153);
-        the overflow handler compacts reactively in every case."""
+        the overflow handler compacts reactively in every case.
+
+        On a model switch, ``update_model`` zeroes ``last_real_prompt_tokens``, which would make
+        this return True on the new model's first preflight and skip the compression the smaller
+        window needs (#23767). The ``_defer_preflight_after_model_switch`` flag arms one
+        non-deferring preflight: it is consumed here, letting ``should_compress`` run against the
+        new threshold — over threshold it compacts, under it the request passes untouched."""
         if rough_tokens < self.threshold_tokens:
+            return False
+        # First preflight under a freshly switched model: do not defer — run the compression check.
+        if self._defer_preflight_after_model_switch:
+            self._defer_preflight_after_model_switch = False
             return False
         if self.awaiting_real_usage_after_compression:
             return True
