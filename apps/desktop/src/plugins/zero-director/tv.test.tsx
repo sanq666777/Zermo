@@ -21,7 +21,7 @@ describe('director console page', () => {
     vi.useRealTimers()
   })
 
-  it('starts the studio when opened and stops it after the CRT collapse', async () => {
+  it('starts the studio when opened and stops it immediately on close', async () => {
     await act(async () => {
       render(<DirectorTv />)
       await Promise.resolve()
@@ -37,15 +37,9 @@ describe('director console page', () => {
     })
 
     expect(window.hermesDesktop?.closeDirector).toHaveBeenCalledTimes(1)
-    // The CRT collapse plays on the inner TV set, not the page container.
-    expect(screen.getByLabelText('导演台').querySelector('.director-tv')?.getAttribute('data-closing')).toBe('true')
-
-    await act(async () => {
-      vi.advanceTimersByTime(700)
-      await Promise.resolve()
-    })
-
+    // Close is immediate: no animation, the screen flips straight to off.
     expect($directorTvOpen.get()).toBe(false)
+    expect(screen.queryByRole('button', { name: '关电视' })).toBeNull()
     // The TV is off but the page stays: the director is not a persistent surface, so a closed TV
     // shows the button to turn it back on.
     expect(screen.getByRole('button', { name: '打开导演台' })).toBeDefined()
