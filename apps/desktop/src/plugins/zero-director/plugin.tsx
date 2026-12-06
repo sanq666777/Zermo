@@ -17,18 +17,7 @@ import {
   type SidebarNavContribution
 } from '@hermes/plugin-sdk'
 
-import { $lastViewedAgent, agentPageHref, pickLandingAgent } from '@/app/agent-settings/landing'
-import { $fleetRoster } from '@/store/fleet-roster'
-
-import { $directorTvOpen } from './state'
-
-function openDirectorTv() {
-  const roster = $fleetRoster.get()
-  const agent = pickLandingAgent(roster?.agents ?? [], $lastViewedAgent.get(), () => false)
-
-  host.navigate(agent ? agentPageHref(agent) : '/settings?agentProfile=default')
-  $directorTvOpen.set(true)
-}
+import { directorAgentPageHref, openDirectorTv } from './nav'
 
 const plugin: HermesPlugin = {
   id: 'zero-director',
@@ -50,12 +39,10 @@ const plugin: HermesPlugin = {
         data: {
           codicon: 'device-camera-video',
           label: '导演台',
-          // The TV lives in the Agent page's empty lower area. Point the rail at that page
-          // (not /director, whose route deliberately renders nothing) so a click reaches it.
-          path: agentPageHref({
-            connectionId: $fleetRoster.get()?.agents.find(agent => agent.profile === 'zero')?.connectionId ?? null,
-            profile: 'zero'
-          })
+          // The TV lives in the Agent page's empty lower area. Point the rail at that page, tagged
+          // with director=1 so the page lights the TV the moment it lands (not /director, whose route
+          // deliberately renders nothing), so a plain click shows the screen without a second press.
+          path: directorAgentPageHref()
         } satisfies SidebarNavContribution
       },
       {
@@ -65,7 +52,7 @@ const plugin: HermesPlugin = {
           id: 'zero-director.open',
           label: '导演台',
           keywords: ['director', 'previs', 'storyboard', 'camera', '导演', '分镜', '机位', '预演'],
-          run: openDirectorTv
+          run: () => openDirectorTv(host.navigate)
         } satisfies PaletteContribution
       }
     ])

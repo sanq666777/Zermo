@@ -11699,7 +11699,6 @@ const minimizeToTray = createMinimizeToTray({
 // Zero fork: the director's console (local 3D previs studio) every agent can drive.
 const directorWindow = createDirectorWindow({
   hermesHome: HERMES_HOME,
-  getIconPath: getAppIconPath,
   isQuitting: () => appQuitting,
   log: rememberLog
 })

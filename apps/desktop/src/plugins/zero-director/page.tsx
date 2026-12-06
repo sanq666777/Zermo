@@ -99,6 +99,10 @@ export function DirectorTv() {
     []
   )
 
+  const turnOn = useCallback(async () => {
+    $directorTvOpen.set(true)
+  }, [])
+
   const turnOff = useCallback(async () => {
     // Keep the set mounted through the glitch; only then tell main to stop the studio.
     setState({ kind: 'closing' })
@@ -123,6 +127,22 @@ export function DirectorTv() {
       setState({ kind: 'error', message: '关闭失败', installed: true })
     }
   }, [bridge])
+
+  // The TV is off (the director is not a persistent surface): show a compact button to turn it on.
+  if (!open && state.kind === 'checking') {
+    return (
+      <section aria-label="导演台" className="director-tv">
+        <div className="director-tv-screen director-tv-message">
+          <div>
+            <div>导演台没开</div>
+            <button onClick={() => void turnOn()} type="button">
+              打开导演台
+            </button>
+          </div>
+        </div>
+      </section>
+    )
+  }
 
   if (!open) {
     return null

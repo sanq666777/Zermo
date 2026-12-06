@@ -45,6 +45,29 @@ describe('director TV', () => {
     })
 
     expect($directorTvOpen.get()).toBe(false)
-    expect(screen.queryByLabelText('导演台')).toBeNull()
+    // The TV is off but the panel stays: the director is not a persistent surface, so a closed TV
+    // shows the button to turn it back on, not nothing.
+    expect(screen.getByRole('button', { name: '打开导演台' })).toBeDefined()
+  })
+
+  it('shows the open button while the TV is off and lights the studio when pressed', async () => {
+    $directorTvOpen.set(false)
+
+    await act(async () => {
+      render(<DirectorTv />)
+      await Promise.resolve()
+    })
+
+    expect(screen.getByRole('button', { name: '打开导演台' })).toBeDefined()
+    expect(screen.queryByRole('button', { name: '关电视' })).toBeNull()
+
+    await act(async () => {
+      screen.getByRole('button', { name: '打开导演台' }).click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect($directorTvOpen.get()).toBe(true)
+    expect(window.hermesDesktop?.openDirector).toHaveBeenCalledTimes(1)
   })
 })
