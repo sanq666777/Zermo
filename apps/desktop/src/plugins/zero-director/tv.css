@@ -1,11 +1,12 @@
 /* Director console page: a standalone surface like the publish center.
-   The TV is a draggable-resize frame: corner drag to enlarge/shrink, like an app window. The
-   screen is pure black when off — closing flips straight to black, no glitch animation. */
+   The TV is a normal resizable window: CSS resize handles the corners. A single
+   fixed control button sits above the frame, always outside the screen so it is
+   never covered when the TV turns on. */
 
 .director-page {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
   max-width: 960px;
   margin: 0 auto;
 }
@@ -32,11 +33,26 @@
   line-height: 1.6;
 }
 
-.director-tv-actions {
+/* The fixed control row: the open/close button always sits above the TV frame,
+   outside the screen, so it can never be covered by the picture. */
+.director-tv-control {
   display: flex;
-  flex: none;
   align-items: center;
-  gap: 8px;
+}
+
+.director-tv-button {
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 6px;
+  padding: 8px 20px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--ui-text-secondary);
+  cursor: pointer;
+}
+
+.director-tv-button:hover {
+  background: var(--ui-control-hover-background);
+  color: var(--ui-text-primary, var(--ui-text-foreground));
 }
 
 .director-tv-button-primary {
@@ -44,24 +60,21 @@
   color: var(--ui-text-primary, var(--ui-text-foreground));
 }
 
-.director-tv-hint {
-  margin-top: 4px;
-  font-size: 0.75rem;
-  color: var(--ui-text-quaternary);
-}
-
-/* The TV frame: a resizable box with a screen area on top and a status bar underneath. */
+/* The TV frame: a resizable window, like a normal app window. Resize corners via CSS. */
 .director-tv {
-  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 320px;
   min-height: 240px;
+  width: 800px;
+  height: 500px;
+  max-width: 100%;
   border: 1px solid var(--ui-stroke-secondary);
   border-radius: 14px;
   background: #0a0a0c;
   box-shadow: 0 8px 32px rgb(0 0 0 / 50%);
-  overflow: hidden;
+  resize: both;
+  overflow: auto;
 }
 
 .director-tv-screen {
@@ -95,49 +108,6 @@
   background: #0a0a0c;
 }
 
-.director-tv-bar {
-  display: flex;
-  min-height: 38px;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 10px;
-  border-top: 1px solid #24242a;
-  background: #111116;
-  color: var(--ui-text-tertiary);
-  font-size: 0.6875rem;
-}
-
-.director-tv-dot {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 999px;
-  background: #3fb950;
-  box-shadow: 0 0 8px #3fb950;
-}
-
-.director-tv-status {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.director-tv-button {
-  flex: none;
-  border: 1px solid var(--ui-stroke-secondary);
-  border-radius: 6px;
-  padding: 3px 10px;
-  color: var(--ui-text-secondary);
-  font-size: 0.6875rem;
-}
-
-.director-tv-button:hover {
-  background: var(--ui-control-hover-background);
-  color: var(--ui-text-primary, var(--ui-text-foreground));
-}
-
 .director-tv-message {
   display: grid;
   height: 100%;
@@ -145,56 +115,5 @@
   padding: 24px;
   color: var(--ui-text-tertiary);
   text-align: center;
-  font-size: 0.75rem;
-  line-height: 1.7;
-}
-
-.director-tv-message button {
-  margin-top: 12px;
-  border: 1px solid var(--ui-stroke-secondary);
-  border-radius: 6px;
-  padding: 6px 14px;
-  color: var(--ui-text-secondary);
-}
-
-/* "导演台没开" hint row: sits above the TV frame (outside the screen), with the open button
-   right after the grey label text. */
-.director-tv-off-hint {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--ui-text-tertiary);
   font-size: 0.8125rem;
-}
-
-.director-tv-off-hint button {
-  padding: 5px 14px;
-  font-size: 0.8125rem;
-}
-
-/* Corner drag handle: a small triangle in the bottom-right, visible only when the TV is on. */
-.director-tv-resize {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 18px;
-  height: 18px;
-  cursor: nwse-resize;
-  z-index: 10;
-}
-
-.director-tv-resize::before {
-  content: '';
-  position: absolute;
-  right: 4px;
-  bottom: 4px;
-  width: 8px;
-  height: 8px;
-  border-right: 2px solid rgb(255 255 255 / 30%);
-  border-bottom: 2px solid rgb(255 255 255 / 30%);
-  border-bottom-right-radius: 2px;
-}
-
-.director-tv-resize:hover::before {
-  border-color: rgb(255 255 255 / 60%);
 }

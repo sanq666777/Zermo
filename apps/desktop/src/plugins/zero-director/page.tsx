@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import { useStore } from '@nanostores/react'
 
@@ -28,8 +28,6 @@ const DESCRIPTION = '本机 3D 预演棚：智能体先摆场景、站位和机�
 export function DirectorTv() {
   const open = useStore($directorTvOpen)
   const [state, setState] = useState<State>({ kind: 'checking' })
-  const [size, setSize] = useState({ w: 800, h: 500 })
-  const resizing = useRef<{ startX: number; startY: number; startW: number; startH: number } | null>(null)
   const bridge = window.hermesDesktop
 
   const install = useCallback(async () => {
@@ -97,33 +95,7 @@ export function DirectorTv() {
     }
   }, [bridge, open])
 
-  // Drag to resize the TV frame: a corner handle like an app window. The webview follows whatever
-  // size the frame takes, so the studio screen is always fully visible.
-  const startResize = useCallback((event: React.MouseEvent) => {
-    event.preventDefault()
-    resizing.current = { startX: event.clientX, startY: event.clientY, startW: size.w, startH: size.h }
-  }, [size.w, size.h])
-
-  useEffect(() => {
-    const onMove = (event: MouseEvent) => {
-      const drag = resizing.current
-      if (!drag) return
-      const w = Math.max(320, drag.startW + (event.clientX - drag.startX))
-      const h = Math.max(240, drag.startH + (event.clientY - drag.startY))
-      setSize({ w, h })
-    }
-    const onUp = () => {
-      resizing.current = null
-    }
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', onUp)
-
-    return () => {
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
-    }
-  }, [])
-
+  // The TV frame resizes via CSS resize (like a normal window); no custom drag logic needed.
   const turnOn = useCallback(async () => {
     $directorTvOpen.set(true)
   }, [])
@@ -164,9 +136,12 @@ export function DirectorTv() {
         </div>
       </header>
 
-      {!open && (
-        <div className="director-tv-off-hint">
-          <span>导演台没开</span>
+      <div className="director-tv-control">
+        {open ? (
+          <button className="director-tv-button" onClick={() => void turnOff()} type="button">
+            关电视
+          </button>
+        ) : (
           <button
             className="director-tv-button director-tv-button-primary"
             onClick={() => void turnOn()}
@@ -174,13 +149,12 @@ export function DirectorTv() {
           >
             打开导演台
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       <section
         className="director-tv"
         data-off={!open ? 'true' : undefined}
-        style={{ width: `${size.w}px`, height: `${size.h}px` }}
       >
         <div className="director-tv-screen">
           {state.kind === 'open' ? (
@@ -191,29 +165,10 @@ export function DirectorTv() {
             />
           ) : (
             <div className="director-tv-message">
-              <div>
-                <div>{status}</div>
-                {(state.kind === 'not-installed' || (state.kind === 'error' && !state.installed)) && (
-                  <button onClick={() => void install()} type="button">
-                    一键安装
-                  </button>
-                )}
-              </div>
+              <div>{status}</div>
             </div>
           )}
         </div>
-        <div className="director-tv-bar">
-          <span className="director-tv-dot" />
-          <span className="director-tv-status">导演台 · {status}</span>
-          <div className="director-tv-actions">
-            {open && (
-              <button className="director-tv-button" onClick={() => void turnOff()} type="button">
-                关电视
-              </button>
-            )}
-          </div>
-        </div>
-        {open && <div className="director-tv-resize" onMouseDown={startResize} role="presentation" />}
       </section>
     </section>
   )
