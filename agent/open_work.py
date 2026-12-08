@@ -15,13 +15,17 @@ call — when to review right away:
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # Words that mark a hand-off or a deferral at the end of a reply. Matching only the ending keeps
 # a long explanation that merely mentions "restart" in passing from triggering a review.
 _HANDOFF_RE = re.compile(
-    r"(新开(一个)?对话|重新开(一个)?对话|开个新对话|换个对话|新对话里|重启(之?后|一下|完)|重开(应用|一下)|"
+    r"(新开(一个)?对话|重新开(一个)?对话|开个新对话|换(个|到|一个)?(新)?对话|新对话|重启(之?后|一下|完)|重开(应用|一下)|"
+    r"(你|主人)?(确认|弄|搞|做|看|试)(好|完)(了|后|之后)?(再)?(告诉|回来|找|跟)我|"
     r"回来(告诉|跟|找)我|告诉我(结果|一声)|等你(确认|回来|的消息|测|试|看)|你(先)?去(试|测|看|登录|重启|确认|点)|"
     r"确认(一下)?后(我|再)|过一(会|阵|会儿)(我|再)|稍后(我|再)|下次(再|我)|待会(我|再)|"
     r"验证(一下)?(结果|是否|有没有)|你那边(试|测|看))"
@@ -88,12 +92,16 @@ def open_work_review_due(agent: Any, final_response: Any) -> bool:
     store = getattr(agent, "_memory_store", None)
     if store is None or "memory" not in (getattr(agent, "valid_tool_names", None) or ()):
         return False
+    reason = ""
     if reply_hands_off(final_response):
-        return True
-    if _snapshot_due(agent):
-        return True
-    first_turn = int(getattr(agent, "_user_turn_count", 0) or 0) <= 1
-    return first_turn and _has_open_entries(store)
+        reason = "handoff"
+    elif _snapshot_due(agent):
+        reason = "crowded-snapshot"
+    elif int(getattr(agent, "_user_turn_count", 0) or 0) <= 1 and _has_open_entries(store):
+        reason = "first-turn-open"
+    if reason:
+        logger.info("[open-work] memory review due: %s (turn %s)", reason, getattr(agent, "_user_turn_count", "?"))
+    return bool(reason)
 
 
 __all__ = ["open_work_review_due", "reply_hands_off"]
