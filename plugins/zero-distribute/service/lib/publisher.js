@@ -300,14 +300,10 @@ async function processJob(job) {
     let res = null
     try {
       res = await runTarget(account, target, job.media)
-      if (res && !res.ok && res.needVerify && account.platform === 'xiaohongshu') {
-        // 461 = the platform wants a human check (slider). The headless browser cannot show it, so
-        // redo this note in a visible window: the page's own captcha appears there, and once it is
-        // passed the page's request goes through.
-        patchTarget(job, target.key, {
-          step: '小红书要求人机验证：已弹出小红书窗口，请在窗口里完成滑块验证（3 分钟内），完成后会自动继续发布'
-        })
-        res = await runXhs(account, target, job.media, { headed: true })
+      if (res && !res.ok && res.needVerify) {
+        // No pop-up: publishing stays one click. A 461 now means the account itself is under the
+        // platform's risk check; it clears after one normal sign-in from the in-app login window.
+        res.error = '小红书风控要求验证。点这个账号的「重新登录」扫一次码（用应用内登录窗口），再发就会直接通过'
       }
     } catch (e) {
       res = { ok: false, stage: 'unknown', error: String((e && e.message) || e) }

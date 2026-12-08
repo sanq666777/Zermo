@@ -241,6 +241,18 @@ async function wechatChannelsIdentity(win: BrowserWindow): Promise<IdentityCheck
   return { kind: 'wait' }
 }
 
+/**
+ * A plain desktop-Chrome user agent for the platform windows. Electron's default UA carries
+ * "Electron/x" and the app name; platforms read that as an embedded or automated client, and the
+ * cookies they issue are tied to it. The publisher replays the same string, so the account keeps
+ * one browser identity from sign-in to publish.
+ */
+export function platformUserAgent(): string {
+  const major = String(process.versions.chrome || '').split('.')[0] || '130'
+
+  return `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`
+}
+
 function originOf(rawUrl: string): string {
   try {
     return new URL(rawUrl).origin
@@ -277,6 +289,7 @@ export function registerZeroLoginIpc(deps: ZeroLoginDependencies): void {
     const ses = deps.getSession(accountId)
 
     ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+    ses.setUserAgent(platformUserAgent())
 
     const parent = deps.getParentWindow(event.sender.id)
 
@@ -406,6 +419,7 @@ export function registerZeroLoginIpc(deps: ZeroLoginDependencies): void {
               id: accountId,
               cookies: toPlaywrightCookies(cookies),
               origins: [...origins.values()],
+              userAgent: platformUserAgent(),
               ...(identity ? { identity } : {})
             }
 
@@ -482,6 +496,7 @@ export function registerZeroLoginIpc(deps: ZeroLoginDependencies): void {
     const ses = deps.getSession(accountId)
 
     ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+    ses.setUserAgent(platformUserAgent())
 
     if (state?.cookies?.length) {
       await seedCookies(ses, state.cookies)

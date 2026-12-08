@@ -81,18 +81,31 @@ function toolBinary(name) {
 const browsers = new Map() // 'headless' | 'headed' -> browser
 const contexts = new Map() // account id -> { id, ctx, headless, timer }
 
+// The platforms' risk control (Xiaohongshu answers HTTP 461 = slider check) flags headless Chromium:
+// its user agent says "HeadlessChrome" and its client hints carry the same brand. The "background"
+// browser is therefore a normal windowed Chromium parked off-screen, so to the platform it is an
+// ordinary desktop browser, and nobody sees a window.
 async function ensureBrowser(headless) {
-  const key = headless ? 'headless' : 'headed'
+  const key = headless ? 'background' : 'visible'
   const existing = browsers.get(key)
   if (existing && existing.isConnected()) return existing
   const pw = resolvePlaywright()
-  const b = await pw.chromium.launch({
-    executablePath: resolveChromium(),
-    headless,
-    args: ['--disable-blink-features=AutomationControlled', '--no-sandbox']
-  })
+  const args = ['--disable-blink-features=AutomationControlled', '--no-sandbox']
+  if (headless) args.push('--window-position=-32000,-32000', '--window-size=1280,900', '--no-first-run', '--mute-audio')
+  const b = await pw.chromium.launch({ executablePath: resolveChromium(), headless: false, args })
   browsers.set(key, b)
   return b
+}
+
+// One stable desktop-Chrome user agent per account: the one the in-app login window used when the
+// platform issued the cookies (stored as account.userAgent), else the engine's own UA without the
+// "Headless" token. A session that changes browser identity between login and publish is what the
+// platforms challenge.
+function accountUserAgent(account, b) {
+  const own = String((account && account.userAgent) || '').trim()
+  if (own) return own
+  const major = String((b && b.version && b.version()) || '').split('.')[0] || '130'
+  return `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`
 }
 
 function touch(entry) {
@@ -118,8 +131,10 @@ async function ensureContext(account, { headless = true } = {}) {
   if (existing) await closeAccount(account.id)
   const browser = await ensureBrowser(headless)
   const file = store.storageFile(account.id)
+  const fresh = store.readAccounts().find((a) => a.id === account.id) || account
   const ctx = await browser.newContext({
     storageState: fs.existsSync(file) ? file : undefined,
+    userAgent: accountUserAgent(fresh, browser),
     viewport: { width: 1280, height: 900 },
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',

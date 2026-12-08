@@ -273,6 +273,9 @@ async function route(req, res, url) {
     // the row shows the real name and avatar without waiting for the page scrape below.
     const seen = body.identity && typeof body.identity === 'object' ? body.identity : null
     if (seen) platforms.applyIdentity(acc, { name: seen.nickname, avatar: seen.avatar })
+    // The browser identity the platform issued these cookies to; the publisher reuses it.
+    const ua = typeof body.userAgent === 'string' ? body.userAgent.trim() : ''
+    if (/^Mozilla\/5\.0 .*Chrome\/\d+/.test(ua) && !/Headless|Electron/i.test(ua)) store.updateAccount(acc.id, { userAgent: ua })
     try {
       await Promise.race([
         platforms.refreshIdentity(acc),
