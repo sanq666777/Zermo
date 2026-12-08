@@ -923,6 +923,9 @@ def _active_image_capabilities() -> dict[str, Any]:
                 info["supports_upscale"] = bool(caps.get("supports_upscale"))
                 if caps.get("creative_controls"):
                     info["creative_controls"] = list(caps["creative_controls"])
+                for key in ("aspect_ratios", "resolutions"):
+                    if caps.get(key):
+                        info[key] = list(caps[key])
                 if caps.get("source_image_role") == "style":
                     info["source_image_role"] = "style"
                 return info
@@ -1055,6 +1058,20 @@ def _build_dynamic_image_schema() -> dict[str, Any]:
     for name in info.get("creative_controls") or []:
         if name in _CREATIVE_CONTROL_PARAMS:
             properties[name] = _CREATIVE_CONTROL_PARAMS[name]
+    # Zermo: a provider may declare its own ratio set and output sizes (Google image models take
+    # "4:3", "21:9" … and 4K). The shared defaults stay for providers that declare nothing.
+    ratios = [str(r) for r in info.get("aspect_ratios") or [] if str(r).strip()]
+    if ratios:
+        properties["aspect_ratio"] = {
+            "type": "string", "enum": ratios, "default": ratios[0],
+            "description": "Aspect ratio as width:height (or landscape / square / portrait).",
+        }
+    sizes = [str(s) for s in info.get("resolutions") or [] if str(s).strip()]
+    if sizes and "resolution" in properties:
+        properties["resolution"] = {
+            "type": "string", "enum": sizes,
+            "description": f"Output size: {sizes[0]} (default), larger when small text or fine detail matters.",
+        }
     return {"description": base_desc.format(lead=lead, edit_clause=edit_clause),
             "parameters": {"type": "object", "properties": properties, "required": ["prompt"]}}
 
