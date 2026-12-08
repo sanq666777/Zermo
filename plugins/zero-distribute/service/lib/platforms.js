@@ -184,7 +184,15 @@ const XHS_POST_NOTE_JS = (slot, bodyJSON) => `(() => {
         if (!api || !url) { window[K] = { ok: false, error: '页面里没找到发布接口（小红书改版了）' }; return; }
         api.post(url, body, { transform: false, extractData: false, timeout: 30000, headers: { 'Content-Type': 'application/json;charset=UTF-8' } }).then(
           (res) => { window[K] = { ok: true, resJson: safe(res && res.data !== undefined ? res.data : res) }; },
-          (e) => { window[K] = { ok: false, error: String((e && (e.message || e)) || e), respJson: safe(e && e.response && e.response.data) }; }
+          (e) => {
+            // The page's interceptors reject with their own error objects: the platform's answer may sit
+            // on e.response.data, e.data or the error itself. Keep all of it so a failure says why.
+            const resp = (e && e.response && e.response.data) || (e && e.data) || null;
+            window[K] = { ok: false, error: String((e && (e.msg || e.message || e)) || e),
+              httpStatus: (e && e.response && e.response.status) || (e && e.status) || 0,
+              code: e && (e.code !== undefined ? e.code : (resp && resp.code)),
+              respJson: safe(resp || { msg: e && e.msg, code: e && e.code, success: e && e.success, keys: e ? Object.keys(e).slice(0, 12) : [] }) };
+          }
         );
       } catch (e) { window[K] = { ok: false, error: '页面签名调用失败：' + String((e && e.message) || e) }; }
     }]);
@@ -315,11 +323,41 @@ async function deepStatus(account) {
 // A freshly signed-in account carries the platform's own name and avatar.
 // Accounts are added without naming them, so this fills in the identity the
 // platforms give us and replaces a placeholder name, never a user rename.
+// Writes a platform-reported identity onto the account: nickname and avatar always follow the
+// platform (they change when the owner renames there); `name` only replaces the placeholder.
+function applyIdentity(account, identity) {
+  const name = String((identity && identity.name) || '').trim()
+  const avatar = String((identity && identity.avatar) || '').trim()
+  const patch = {}
+  if (name) patch.nickname = name
+  if (avatar) patch.avatar = avatar
+  if (name && (!account.name || account.name === '待登录')) patch.name = name
+  if (Object.keys(patch).length) {
+    patch.identityAt = new Date().toISOString()
+    store.updateAccount(account.id, patch)
+  }
+  return patch
+}
+
+async function wechatIdentity(ctx) {
+  const r = await ctx.apiPost('/auth/auth_data', {
+    timestamp: Date.now().toString(), _log_finder_uin: '', _log_finder_id: '', rawKeyBuff: null,
+    pluginSessionId: null, scene: 7, reqScene: 7
+  })
+  const u = r && r.json && r.json.data && r.json.data.finderUser
+  if (!u || !u.finderUsername) return null
+  return { name: u.nickname || '', avatar: u.headImgUrl || u.headUrl || u.avatarUrl || u.headImg || '' }
+}
+
 async function refreshIdentity(account) {
   const s = spec(account.platform)
   try {
     const ctx = await prepare(account)
     if (!ctx.ok) return null
+    if (account.platform === 'wechat_channels' && ctx.apiPost) {
+      const found = await wechatIdentity(ctx).catch(() => null)
+      if (found && (found.name || found.avatar)) return applyIdentity(account, found)
+    }
     const page = await browser.firstPage(ctx)
     const identity = { name: '', avatar: '' }
     const identityUrls = [s.dataUrl, s.uploadUrl].filter(Boolean)
@@ -334,14 +372,7 @@ async function refreshIdentity(account) {
       }
       if (identity.name && identity.avatar) break
     }
-    const name = String(identity.name || '').trim()
-    const avatar = String(identity.avatar || '').trim()
-    const patch = {}
-    if (name) patch.nickname = name
-    if (avatar) patch.avatar = avatar
-    if (name && (!account.name || account.name === '待登录')) patch.name = name
-    if (Object.keys(patch).length) store.updateAccount(account.id, patch)
-    return patch
+    return applyIdentity(account, identity)
   } catch {
     return null
   }
@@ -353,6 +384,7 @@ module.exports = {
   shallowStatus,
   deepStatus,
   refreshIdentity,
+  applyIdentity,
   login,
   logout,
   prepare,

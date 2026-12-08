@@ -14,6 +14,13 @@ const channelsDirect = require('../vendor/channels-direct.cjs')
 
 const CONFIRM_TEXT = '确认发布'
 
+function log(...args) {
+  const line = new Date().toISOString() + ' ' + args.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')
+  try {
+    fs.appendFileSync(path.join(store.paths().dist, 'service.log'), line + '\n')
+  } catch {}
+}
+
 function ffmpegExe() {
   return browser.toolBinary('ffmpeg')
 }
@@ -301,12 +308,17 @@ async function processJob(job) {
     } else if (res && res.needLogin) {
       patchTarget(job, target.key, { status: 'need_login', step: res.error || '登录态失效，请重新扫码' })
     } else {
+      // Keep what the platform actually answered: "发布笔记失败：Error" alone says nothing about why.
       patchTarget(job, target.key, {
         status: 'failed',
         stage: (res && res.stage) || '',
         step: (res && (res.error || res.message)) || '发布失败',
-        hint: (res && res.hint) || ''
+        hint: (res && res.hint) || '',
+        respStatus: (res && res.respStatus) || 0,
+        respText: String((res && res.respText) || '').slice(0, 2000),
+        steps: Array.isArray(res && res.steps) ? res.steps : undefined
       })
+      log('publish failed', target.platform, target.accountId, (res && res.stage) || '', (res && res.error) || '', String((res && res.respText) || '').slice(0, 600))
     }
   }
   job.state = job.targets.every((t) => t.status === 'published' || t.status === 'unsupported') ? 'finished' : 'finished'

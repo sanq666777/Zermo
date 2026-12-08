@@ -79,7 +79,26 @@ function accountsWithStatus(mode) {
   )
 }
 
+// Identity follows the platform: re-read the name and avatar after a passing check when they are
+// missing or older than this, so a rename or new avatar on the platform shows up in the list.
+const IDENTITY_REFRESH_MS = 6 * 3600 * 1000
+
+function identityStale(acc) {
+  if (!acc.avatar || !acc.nickname || acc.name === '待登录') return true
+  const at = Date.parse(acc.identityAt || '')
+  return !Number.isFinite(at) || Date.now() - at > IDENTITY_REFRESH_MS
+}
+
 async function directHealth(acc) {
+  const result = await directHealthCheck(acc)
+  if (result && result.ok && identityStale(acc)) {
+    const fresh = accountById(acc.id) || acc
+    setImmediate(() => platforms.refreshIdentity(fresh).catch(() => null))
+  }
+  return result
+}
+
+async function directHealthCheck(acc) {
   const ctx = await platforms.prepare(acc)
   if (!ctx.ok) return { ok: false, needLogin: !!ctx.needLogin, error: ctx.error || '' }
   try {
@@ -250,6 +269,10 @@ async function route(req, res, url) {
     if (!cookies.length) return json(res, 400, { ok: false, error: '没有拿到登录 cookie' })
     await browser.closeAccount(acc.id)
     store.writeJson(store.storageFile(acc.id), { cookies, origins })
+    // The login window read the platform's own account record (视频号 auth_data); use it at once so
+    // the row shows the real name and avatar without waiting for the page scrape below.
+    const seen = body.identity && typeof body.identity === 'object' ? body.identity : null
+    if (seen) platforms.applyIdentity(acc, { name: seen.nickname, avatar: seen.avatar })
     try {
       await Promise.race([
         platforms.refreshIdentity(acc),

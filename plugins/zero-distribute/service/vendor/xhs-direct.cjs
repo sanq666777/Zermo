@@ -435,8 +435,12 @@ async function createNoteViaPage(postNote, bodyJSON) {
   const passed =
     d.success === true || d.result === 0 || Number(d.code) === 0 || (!!noteId && d.success !== false && Number(d.code) !== -1);
   if (r.ok && passed) return { ok: true, noteId };
-  const msg = (d && (d.msg || d.message)) || r.error || (r.resp && (r.resp.msg || r.resp.message)) || '未知错误';
-  const detail = r.resp ? JSON.stringify(r.resp).slice(0, 300) : '';
+  // The platform's own message first: the page's error object often only says "Error".
+  const platformMsg = (d && (d.msg || d.message)) || (r.resp && (r.resp.msg || r.resp.message)) || '';
+  const generic = !r.error || /^error$/i.test(String(r.error).trim());
+  const msg = platformMsg || (generic ? '' : r.error) ||
+    ('平台没有给出原因（HTTP ' + (r.httpStatus || '?') + (r.code !== undefined && r.code !== null ? '，code ' + r.code : '') + '）');
+  const detail = JSON.stringify({ httpStatus: r.httpStatus || 0, code: r.code, resp: r.resp || null }).slice(0, 1200);
   if (/验证|频繁|风控/.test(String(msg))) {
     return { ok: false, stage: 'create', error: '平台要求验证码/风控验证：' + msg, needManual: true, respText: detail };
   }

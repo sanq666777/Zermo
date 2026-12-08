@@ -190,6 +190,57 @@ async function readLocalStorage(win: BrowserWindow, origin: string): Promise<Arr
   }
 }
 
+interface PageIdentity {
+  avatar: string
+  nickname: string
+}
+
+type IdentityCheck = { kind: 'ok'; identity: PageIdentity } | { kind: 'none'; message: string } | { kind: 'wait' }
+
+/**
+ * 视频号: a WeChat scan sets `sessionid`/`wxuin` even when that WeChat has no 视频号 to manage, so the
+ * cookies alone do not mean the account is signed in. Ask the page's own `auth/auth_data` (the call
+ * the publisher makes first) for the finder account; no finder plus the "没有可登录的视频号" card means
+ * this WeChat has nothing to sign in to.
+ */
+async function wechatChannelsIdentity(win: BrowserWindow): Promise<IdentityCheck> {
+  try {
+    const raw = await win.webContents.executeJavaScript(
+      `(async () => {
+        const text = String((document.body && document.body.innerText) || '')
+        try {
+          const r = await fetch('/cgi-bin/mmfinderassistant-bin/auth/auth_data', {
+            method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ timestamp: String(Date.now()), _log_finder_uin: '', _log_finder_id: '', rawKeyBuff: null, pluginSessionId: null, scene: 7, reqScene: 7 })
+          })
+          const j = await r.json().catch(() => null)
+          const u = j && j.data && j.data.finderUser
+          return JSON.stringify({ text: text.slice(0, 4000), username: u && u.finderUsername || '', nickname: u && u.nickname || '',
+            avatar: u && (u.headImgUrl || u.headUrl || u.avatarUrl || u.headImg) || '' })
+        } catch (e) { return JSON.stringify({ text: text.slice(0, 4000) }) }
+      })()`,
+      true
+    )
+
+    const info = JSON.parse(String(raw || '{}'))
+
+    if (info.username) {
+      return { kind: 'ok', identity: { nickname: String(info.nickname || ''), avatar: String(info.avatar || '') } }
+    }
+
+    if (/没有可登录的视频号/.test(String(info.text || ''))) {
+      return {
+        kind: 'none',
+        message: '扫码的这个微信下没有可登录的视频号。请用这个视频号的管理员或运营者微信扫码（视频号助手 → 设置 → 运营者管理可以加运营者）。'
+      }
+    }
+  } catch {
+    // The page is mid-navigation; the next poll asks again.
+  }
+
+  return { kind: 'wait' }
+}
+
 function originOf(rawUrl: string): string {
   try {
     return new URL(rawUrl).origin
@@ -262,6 +313,7 @@ export function registerZeroLoginIpc(deps: ZeroLoginDependencies): void {
 
     const origins = new Map<string, StoredOrigin>()
     let settled = false
+    let noFinderNote = ''
 
     const rememberOrigin = async () => {
       const origin = originOf(win.webContents.getURL())
@@ -302,7 +354,7 @@ export function registerZeroLoginIpc(deps: ZeroLoginDependencies): void {
 
       const timer = setInterval(() => {
         if (win.isDestroyed()) {
-          finish({ ok: false, canceled: true })
+          finish(noFinderNote ? { ok: false, error: noFinderNote } : { ok: false, canceled: true })
 
           return
         }
@@ -316,6 +368,35 @@ export function registerZeroLoginIpc(deps: ZeroLoginDependencies): void {
               return
             }
 
+            let identity: PageIdentity | null = null
+
+            if (platform === 'wechat_channels') {
+              const check = await wechatChannelsIdentity(win)
+
+              if (check.kind === 'none') {
+                // Keep the window: the page's own "使用其他账号登录" lets them scan with the right
+                // WeChat. Say why on top of the page instead of reporting a sign-in that has no account.
+                void win.webContents
+                  .executeJavaScript(
+                    `(() => { if (document.getElementById('hermes-login-note')) return; const d = document.createElement('div');
+                      d.id = 'hermes-login-note'; d.textContent = ${JSON.stringify(check.message)};
+                      d.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;padding:10px 16px;background:#c0392b;color:#fff;font-size:14px;line-height:1.5;text-align:center';
+                      document.body.appendChild(d) })()`,
+                    true
+                  )
+                  .catch(() => undefined)
+                noFinderNote = check.message
+
+                return
+              }
+
+              if (check.kind === 'wait') {
+                return
+              }
+
+              identity = check.identity
+            }
+
             // Login pages sometimes set a cookie before the redirect finishes;
             // give the landing page a moment to write its localStorage too.
             await new Promise(done => setTimeout(done, 1200))
@@ -324,7 +405,8 @@ export function registerZeroLoginIpc(deps: ZeroLoginDependencies): void {
             const body = {
               id: accountId,
               cookies: toPlaywrightCookies(cookies),
-              origins: [...origins.values()]
+              origins: [...origins.values()],
+              ...(identity ? { identity } : {})
             }
 
             const response = await fetch(`${SERVICE_URL}/account/import`, {
@@ -350,7 +432,7 @@ export function registerZeroLoginIpc(deps: ZeroLoginDependencies): void {
       }, POLL_MS)
 
       win.on('closed', () => {
-        finish({ ok: false, canceled: true })
+        finish(noFinderNote ? { ok: false, error: noFinderNote } : { ok: false, canceled: true })
       })
 
       const deadline = setTimeout(
