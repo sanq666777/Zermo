@@ -521,6 +521,8 @@ declare global {
           behind?: number
           officialSha?: string
           currentSha?: string
+          officialVersion?: null | string
+          localVersion?: null | string
           checkedAt?: number
           error?: string
         }>

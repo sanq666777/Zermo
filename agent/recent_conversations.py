@@ -26,7 +26,20 @@ MAX_AGE_DAYS = 14
 LINE_CHARS = 70
 SIMILAR = 0.6
 
-_SKIP_SOURCES = {"cron", "tool", "kanban", "subagent", "delegate", "background_review"}
+# oneshot = scripted `hermes chat -q` runs (tests, other tools driving the CLI), not the owner talking.
+_SKIP_SOURCES = {"cron", "tool", "kanban", "subagent", "delegate", "background_review", "oneshot"}
+
+# Where the last conversation left off is what a bare "验证" / "继续" in a new chat refers to,
+# and that hand-off sits at the END of the last reply ("重启后新开对话来验证"), so the newest
+# conversation keeps its last asks and the tail of its last answer instead of a 70-char head.
+HANDOFF_WINDOW_S = 12 * 3600
+HANDOFF_ASKS = 3
+HANDOFF_ASK_CHARS = 160
+HANDOFF_TAIL_CHARS = 420
+
+# Turns stored with role=user that the owner did not type: compaction summaries and
+# background-process / runtime notices.
+_INJECTED_PREFIXES = ("[CONTEXT COMPACTION", "[IMPORTANT:", "[SYSTEM", "[INTERNAL")
 
 
 def _clip(text: str, limit: int) -> str:
@@ -39,6 +52,30 @@ def _content_text(raw: Any) -> str:
     if isinstance(raw, str):
         return raw
     return ""
+
+
+def _owner_text(raw: Any) -> str:
+    """The owner's own words in a user turn, or "" for injected notices."""
+    text = _content_text(raw).strip()
+    if text.startswith("[OUT-OF-BAND USER MESSAGE"):
+        text = re.sub(r"^\[OUT-OF-BAND USER MESSAGE[^\]]*\]\s*", "", text)
+        text = re.sub(r"\s*\[/OUT-OF-BAND USER MESSAGE\]\s*$", "", text)
+    if text.startswith(_INJECTED_PREFIXES):
+        return ""
+    return text
+
+
+def _tail(text: str, limit: int) -> str:
+    """The end of ``text``, starting at a sentence or line boundary when one is near."""
+    text = re.sub(r"<[^>]+>[\s\S]*?</[^>]+>", " ", text or "")
+    text = re.sub(r"[ \t]+", " ", text).strip()
+    if len(text) <= limit:
+        return re.sub(r"\s+", " ", text)
+    cut = text[-limit:]
+    match = re.search(r"[。！？!?\n]", cut[: limit // 3])
+    if match:
+        cut = cut[match.end():]
+    return "…" + re.sub(r"\s+", " ", cut).strip()
 
 
 def _when(ts: Optional[float]) -> str:
@@ -80,17 +117,22 @@ def recent_conversations_block(home: str | Path | None, current_session_id: str 
                 "AND COALESCE(active, 1) = 1 ORDER BY id",
                 (row["id"],),
             ).fetchall()
-            users = [_content_text(m["content"]) for m in msgs if m["role"] == "user"]
+            users = [t for t in (_owner_text(m["content"]) for m in msgs if m["role"] == "user") if t]
             answers = [_content_text(m["content"]) for m in msgs if m["role"] == "assistant" and _content_text(m["content"]).strip()]
             if not users:
                 continue
-            picked.append({
+            item = {
                 "title": (row["title"] or "").strip(),
                 "when": _when(row["last_activity_at"] or row["started_at"]),
                 "first": _clip(users[0], LINE_CHARS),
                 "last_answer": _clip(answers[-1], LINE_CHARS) if answers else "",
                 "turns": len(users),
-            })
+            }
+            ended = float(row["last_activity_at"] or row["started_at"] or 0)
+            if not picked and time.time() - ended <= HANDOFF_WINDOW_S:
+                item["recent_asks"] = [_clip(t, HANDOFF_ASK_CHARS) for t in users[-HANDOFF_ASKS:]]
+                item["answer_tail"] = _tail(answers[-1], HANDOFF_TAIL_CHARS) if answers else ""
+            picked.append(item)
             if len(picked) >= MAX_SESSIONS:
                 break
     except sqlite3.Error as exc:
@@ -122,6 +164,18 @@ def recent_conversations_block(home: str | Path | None, current_session_id: str 
         "新开对话通常只是上一个聊天框太长了，不是换了人：该接上就直接接上，不用等主人提醒；"
         "同一件事问了好几次就是还没解决或还在意，留意到并据此回应。只在和这次有关时提起。",
     ]
+    newest = picked[0]
+    if newest.get("recent_asks") or newest.get("answer_tail"):
+        lines.append(
+            f"### 上一个对话停在哪里（{newest['when']}「{newest['title'] or newest['first']}」）\n"
+            "主人新开对话时如果只说了一两个字（“验证”“继续”“好了”“结果呢”），多半指的就是这里没做完的事："
+            "你结尾让他做的、你答应接着做的、等他回来确认的。先按这里接上去做，确实对不上再问。"
+        )
+        if newest.get("recent_asks"):
+            lines.append("主人最后几句：" + " / ".join(f"“{t}”" for t in newest["recent_asks"]))
+        if newest.get("answer_tail"):
+            lines.append(f"你最后一条回复的结尾：“{newest['answer_tail']}”")
+        lines.append("### 更早的对话")
     for item in picked:
         head = f"- {item['when']}「{item['title'] or item['first']}」{item['turns']} 轮：主人问“{item['first']}”"
         if item["last_answer"]:

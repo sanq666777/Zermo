@@ -28,6 +28,10 @@ export interface OfficialSyncStatus {
   behind?: number
   officialSha?: string
   currentSha?: string
+  /** Newest stable official release, e.g. "0.23.6" (null when the tags could not be read). */
+  officialVersion?: null | string
+  /** The version this install's source says it is, e.g. "0.23.5". */
+  localVersion?: null | string
   checkedAt?: number
   error?: string
 }
@@ -84,6 +88,45 @@ function runGit(git: string, cwd: string, args: string[], timeout = 30_000): Pro
   })
 }
 
+function compareVersions(a: number[], b: number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0)
+
+    if (diff !== 0) {
+      return diff
+    }
+  }
+
+  return 0
+}
+
+/** The newest stable official release (`v0.23.6`), read from the official repo's tags. Official
+ *  main's pyproject always says 0.0.0 — the version only exists on release tags — and canary
+ *  builds (`+canary.…`) are skipped. */
+async function latestOfficialRelease(git: string, cwd: string): Promise<null | string> {
+  try {
+    const out = await runGit(git, cwd, ['ls-remote', '--tags', '--refs', OFFICIAL_URL, 'v*'], 60_000)
+    let best: null | { text: string; parts: number[] } = null
+
+    for (const line of out.split('\n')) {
+      const tag = line.split('refs/tags/')[1]?.trim()
+      const match = tag && /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag)
+
+      if (match) {
+        const parts = match.slice(1).map(Number)
+
+        if (!best || compareVersions(parts, best.parts) > 0) {
+          best = { text: tag.slice(1), parts }
+        }
+      }
+    }
+
+    return best?.text ?? null
+  } catch {
+    return null
+  }
+}
+
 export function registerZermoOfficialSync({ releaseDir, resourcesDir, log }: Options) {
   let inflight: null | Promise<OfficialSyncStatus> = null
 
@@ -104,12 +147,21 @@ export function registerZermoOfficialSync({ releaseDir, resourcesDir, log }: Opt
         runGit(git, app, ['rev-parse', MAIN_BRANCH])
       ])
 
+      const [officialVersion, localVersion] = await Promise.all([
+        latestOfficialRelease(git, app),
+        runGit(git, app, ['show', `${MAIN_BRANCH}:pyproject.toml`])
+          .then(text => /^version\s*=\s*"([^"]+)"/m.exec(text)?.[1] ?? null)
+          .catch(() => null)
+      ])
+
       return {
         ok: true,
         available: true,
         behind: Number.parseInt(behind, 10) || 0,
         officialSha,
         currentSha,
+        officialVersion,
+        localVersion,
         checkedAt: Date.now()
       }
     } catch (error) {

@@ -20,7 +20,7 @@ import { $removedSessionIds } from '@/store/session-removal'
 import { $sessionTiles } from '@/store/session-states'
 import { makeSessionInfo } from '@/test/session-info'
 
-import { collectCurrentProvisionalChats, NEW_SESSION_DRAFT_ID, useProvisionalChats } from './provisional-chats'
+import { collectCurrentProvisionalChats, NEW_SESSION_DRAFT_ID, useOfficialProvisionalChats as useProvisionalChats } from './provisional-chats'
 
 const LABEL = 'Untitled chat'
 

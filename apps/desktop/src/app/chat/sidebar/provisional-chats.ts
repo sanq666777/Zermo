@@ -182,8 +182,17 @@ function useDraftOwner(): DraftOwner {
   }, [activeConnection, activeProfile, newChatConnection, newChatProfile, route])
 }
 
-/** The sidebar's provisional rows, subscribed to the stores that move them. */
+/** Zermo: the sidebar lists only chats that exist. A new chat with nothing sent yet stays a tab
+ *  (and the main pane's fresh draft) but gets no "Untitled chat" row in the history list; its row
+ *  appears with its first message. */
 export function useProvisionalChats(): SessionInfo[] {
+  return NO_PROVISIONAL_ROWS
+}
+
+const NO_PROVISIONAL_ROWS: SessionInfo[] = []
+
+/** Official behaviour (provisional rows for drafts), kept for its tests and a future opt-in. */
+export function useOfficialProvisionalChats(): SessionInfo[] {
   const { t } = useI18n()
   const untitledLabel = t.sidebar.row.untitledPlaceholder
   const draftOwner = useDraftOwner()

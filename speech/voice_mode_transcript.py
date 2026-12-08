@@ -33,11 +33,63 @@ _HALLUCINATION_REPEAT_RE = re.compile(r'^(?:thank you|thanks|bye|you|ok|okay|the
                                       flags=re.IGNORECASE)
 
 
-def is_whisper_hallucination(transcript: str) -> bool:
+# Zermo: Chinese silence hallucinations. Whisper learned from subtitled video, so on silence or
+# room noise it emits the credit lines those subtitles carried. Punctuation and spacing vary,
+# so match a distinctive fragment — only on short utterances, where a real request quoting
+# one of these lines is unlikely.
+_CHINESE_HALLUCINATION_MARKERS = (
+    "明镜与点点", "请不吝点赞", "点赞订阅转发", "订阅转发打赏", "打赏支持明镜",
+    "字幕由", "字幕志愿者", "谢谢观看", "感谢观看", "下集再见",
+)
+_MARKER_MAX_CHARS = 40
+
+_PUNCT_RE = re.compile(r"[\s\W_]+", flags=re.UNICODE)
+_SENTENCE_SPLIT_RE = re.compile(r"[。！？!?，,；;、\n]+")
+
+
+def _squash(text: str) -> str:
+    return _PUNCT_RE.sub("", text).lower()
+
+
+def _stt_initial_prompt() -> str:
+    """``stt.local.initial_prompt`` (or ``stt.initial_prompt``): the text Whisper is primed with."""
+    with suppress(Exception):
+        from hermes_cli.config import load_config
+        stt = load_config().get("stt") or {}
+        local = stt.get("local") or {}
+        prompt = local.get("initial_prompt") or stt.get("initial_prompt") or ""
+        return prompt if isinstance(prompt, str) else ""
+    return ""
+
+
+def _echoes_initial_prompt(transcript: str, prompt: str) -> bool:
+    """True when every sentence of the transcript is the priming prompt read back. On silence
+    Whisper often returns its own initial_prompt — whole, in pieces, or lightly paraphrased
+    ("以下是…" → "这些是…") — sometimes several times over."""
+    whole = _squash(prompt)
+    refs = [whole, *(_squash(p) for p in _SENTENCE_SPLIT_RE.split(prompt) if _squash(p))]
+    parts = [_squash(p) for p in _SENTENCE_SPLIT_RE.split(transcript) if _squash(p)]
+    if not whole or not parts:
+        return False
+    for part in parts:
+        if part in whole:
+            continue
+        if max(difflib.SequenceMatcher(None, part, ref).ratio() for ref in refs) < 0.7:
+            return False
+    return True
+
+
+def is_whisper_hallucination(transcript: str, initial_prompt: Optional[str] = None) -> bool:
     """Check if a transcript is a known Whisper hallucination on silence."""
     cleaned = transcript.strip().lower()
-    return (not cleaned or cleaned.rstrip('.!') in WHISPER_HALLUCINATIONS
-            or bool(_HALLUCINATION_REPEAT_RE.match(cleaned)))
+    if (not cleaned or cleaned.rstrip('.!') in WHISPER_HALLUCINATIONS
+            or bool(_HALLUCINATION_REPEAT_RE.match(cleaned))):
+        return True
+    squashed = _squash(cleaned)
+    if len(squashed) <= _MARKER_MAX_CHARS and any(m in squashed for m in _CHINESE_HALLUCINATION_MARKERS):
+        return True
+    prompt = _stt_initial_prompt() if initial_prompt is None else initial_prompt
+    return bool(prompt) and _echoes_initial_prompt(cleaned, prompt)
 
 
 DEFAULT_VOICE_STOP_PHRASES = ("stop",)

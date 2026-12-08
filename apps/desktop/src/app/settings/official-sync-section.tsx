@@ -80,6 +80,12 @@ export function OfficialSyncSection(): ReactElement | null {
       <SettingsCard classicClassName={cn('mx-auto w-full max-w-2xl', !hasBreadcrumb && 'mt-8')}>
         {!redesign && <SectionHeading icon={RefreshCw} page title="官方更新" />}
         <div className={cn(redesign ? 'global-settings-card-body' : 'rounded-xl border border-border/60 px-4 py-3')}>
+          {status?.officialVersion && (
+            <p className="mb-1 text-sm">
+              官方最新版本 <span className="font-medium">v{status.officialVersion}</span>
+              {status.localVersion && <span className="text-muted-foreground"> · 你现在是 v{status.localVersion}</span>}
+            </p>
+          )}
           <p className="text-sm font-medium">{summary}</p>
           {status?.officialSha && (
             <p className="mt-1 font-mono text-[0.68rem] text-muted-foreground/70">
