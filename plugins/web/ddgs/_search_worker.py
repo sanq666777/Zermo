@@ -61,9 +61,11 @@ def main() -> int:
         _write_envelope(envelope)
         return 0 if envelope.get("ok") else 1
     query, safe_limit = str(request.get("query") or ""), max(1, int(request.get("safe_limit") or 1))
+    timelimit = str(request.get("timelimit") or "")
     try:
         from plugins.web.ddgs.provider import _run_ddgs_search  # lazy: light startup, patchable
-        _write_envelope({"ok": True, "results": _run_ddgs_search(query, safe_limit)})
+        results = _run_ddgs_search(query, safe_limit, timelimit) if timelimit else _run_ddgs_search(query, safe_limit)
+        _write_envelope({"ok": True, "results": results})
         return 0
     except Exception as exc:
         return _fail(f"{type(exc).__name__}: {exc}", 1)

@@ -35,7 +35,19 @@ class _SearchInterrupted(Exception):
     """Raised when tools.context.is_interrupted() trips during a search wait."""
 
 
-def _run_ddgs_search(query: str, safe_limit: int) -> list[dict[str, Any]]:
+# web_search's recency window → ddgs timelimit.
+_TIMELIMIT = {"day": "d", "week": "w", "month": "m", "year": "y"}
+
+
+def _current_timelimit() -> str:
+    try:
+        from tools.web_tools import SEARCH_RECENCY
+        return _TIMELIMIT.get(SEARCH_RECENCY.get(), "")
+    except Exception:
+        return ""
+
+
+def _run_ddgs_search(query: str, safe_limit: int, timelimit: str = "") -> list[dict[str, Any]]:
     """Blocking ddgs query → normalized hits (module-level: the child worker imports it,
     tests patch it for in-process runs).
 
@@ -45,7 +57,8 @@ def _run_ddgs_search(query: str, safe_limit: int) -> list[dict[str, Any]]:
     from ddgs import DDGS  # type: ignore
     results: list[dict[str, Any]] = []
     with DDGS(timeout=10) as client:
-        for i, hit in enumerate(client.text(query, max_results=safe_limit)):
+        extra = {"timelimit": timelimit} if timelimit else {}
+        for i, hit in enumerate(client.text(query, max_results=safe_limit, **extra)):
             if i >= safe_limit:
                 break
             results.append(title_hit(str(hit.get("title", "")), str(hit.get("href") or hit.get("url") or ""), str(hit.get("body", "")), i + 1))
@@ -148,6 +161,8 @@ def _run_ddgs_search_bounded(query: str, safe_limit: int) -> list[dict[str, Any]
     from terminal_backends.local import _sanitize_subprocess_env
     global _last_worker_proc
     request: dict[str, Any] = {"query": query, "safe_limit": safe_limit}
+    if timelimit := _current_timelimit():
+        request["timelimit"] = timelimit
     env = _sanitize_subprocess_env(dict(os.environ))
     if _test_hook:
         request["test_hook"] = _test_hook
@@ -182,6 +197,7 @@ def _run_ddgs_search_bounded(query: str, safe_limit: int) -> list[dict[str, Any]
 
 
 class DDGSWebSearchProvider(BaseWebSearchProvider):
+    supports_recency = True  # web_search recency → ddgs timelimit
     """DuckDuckGo HTML-scrape search provider (no API key; DDG rate-limits server-side).
     ddgs errors surface as ``{"success": False, "error": ...}`` rather than raising."""
 

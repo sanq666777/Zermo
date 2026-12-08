@@ -9,6 +9,7 @@ caching, keyless rescue, and the truncate-and-store result pipeline.
 Debug: ``WEB_TOOLS_DEBUG=true`` writes ``logs/web_tools_debug_<UUID>.json``.
 """
 
+import contextvars
 import json
 import logging
 import os
@@ -307,7 +308,21 @@ def _finish_debug(call_name: str, debug_call_data: dict, error_msg: Optional[str
     return None if error_msg is None else tool_error(error_msg)
 
 
-def web_search_tool(query: str, limit: int = 5) -> str:
+_RECENCY_VALUES = ("day", "week", "month", "year")
+
+
+def web_search_tool(query: str, limit: int = 5, recency: Optional[str] = None) -> str:
+    recency = str(recency or "").strip().lower()
+    if recency not in _RECENCY_VALUES:
+        recency = ""
+    token = SEARCH_RECENCY.set(recency)
+    try:
+        return _web_search_tool(query, limit, recency)
+    finally:
+        SEARCH_RECENCY.reset(token)
+
+
+def _web_search_tool(query: str, limit: int = 5, recency: str = "") -> str:
     """Search the web via the configured backend.
 
     Returns a JSON string ``{"success": bool, "data": {"web": [{"title", "url", "description", "position"},
@@ -347,8 +362,31 @@ def web_search_tool(query: str, limit: int = 5) -> str:
             fallback = "No web search provider configured. Run `hermes tools` to set one up."
             response_data = {"success": False, "error": _no_provider_error("search", fallback)}
         else:
-            logger.info("Web search via %s: '%s' (limit: %d)", provider.name, query, limit)
-            response_data = _memoized_search(provider, query, limit)
+            logger.info("Web search via %s: '%s' (limit: %d, recency: %s)", provider.name, query, limit, recency or "-")
+            if recency:
+                # The memo is keyed on query+limit only; a date-filtered search must not reuse an
+                # unfiltered entry (or poison one), so it goes to the provider directly. A window with
+                # nothing in it (common for non-English queries on a short window) widens step by step
+                # rather than returning nothing; the note says which window the results came from.
+                response_data = provider.search(query, limit)
+                widened = recency
+                for wider in _RECENCY_VALUES[_RECENCY_VALUES.index(recency) + 1:] + ("",):
+                    hits = (response_data.get("data") or {}).get("web") if isinstance(response_data, dict) else None
+                    if response_data.get("success") and hits:
+                        break
+                    widened = wider
+                    SEARCH_RECENCY.set(wider)
+                    response_data = provider.search(query, limit)
+                if widened != recency and isinstance(response_data, dict):
+                    response_data["note"] = (
+                        f"Nothing found within the last {recency}; these results are from "
+                        + (f"the last {widened}." if widened else "any date — check each page's date before treating it as current."))
+                if recency and not getattr(provider, "supports_recency", False) and isinstance(response_data, dict):
+                    response_data.setdefault("note", (
+                        f"This search backend ({provider.name}) cannot filter by date; results may be old. "
+                        "Check each page's date, or add the year or month to the query."))
+            else:
+                response_data = _memoized_search(provider, query, limit)
 
         data_block = response_data.get("data")
         debug_call_data["results_count"] = len(data_block.get("web", [])) if isinstance(data_block, dict) else 0
@@ -541,11 +579,27 @@ WEB_SEARCH_SCHEMA = {
                 "minimum": 1,
                 "maximum": 100,
                 "default": 5
+            },
+            "recency": {
+                "type": "string",
+                "enum": ["day", "week", "month", "year"],
+                "description": (
+                    "Only return pages from the last day / week / month / year. Search engines rank by "
+                    "relevance, not date, so without this an old article often outranks this week's news. "
+                    "Set it whenever the answer can change over time: news, prices, versions, releases, "
+                    "rankings, policies, \"latest\" or \"current\" anything. Your own knowledge stops at "
+                    "training time, so for these, search with recency instead of answering from memory, "
+                    "and check the dates on what you read."
+                ),
             }
         },
         "required": ["query"]
     }
 }
+
+# The recency window of the web_search call in flight; providers that can filter by date read it
+# (ddgs → timelimit). A context variable, so providers keep their search(query, limit) signature.
+SEARCH_RECENCY: "contextvars.ContextVar[str]" = contextvars.ContextVar("hermes_web_search_recency", default="")
 
 WEB_EXTRACT_SCHEMA = {
     "name": "web_extract",
@@ -571,7 +625,8 @@ WEB_EXTRACT_SCHEMA = {
 
 registry.register(
     name="web_search", toolset="web", schema=WEB_SEARCH_SCHEMA,
-    handler=lambda args, **kw: web_search_tool(args.get("query", ""), limit=args.get("limit", 5)),
+    handler=lambda args, **kw: web_search_tool(args.get("query", ""), limit=args.get("limit", 5),
+                                               recency=args.get("recency")),
     check_fn=check_web_api_key, requires_env=_web_requires_env(), emoji="🔍",
     max_result_size_chars=100_000,
 )
