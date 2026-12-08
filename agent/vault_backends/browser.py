@@ -53,7 +53,7 @@ class BrowserProfileLoginBackend(LoginBackend):
     def _browser_label(self) -> str:
         key = self._browser_name() or "Chromium"
         return {"chrome": "Chrome", "chromium": "Chromium", "brave": "Brave",
-                "brave-origin": "Brave Origin", "microsoft-edge": "Edge"}.get(key, key.title())
+                "brave-origin": "Brave Origin", "microsoft-edge": "Edge", "ego": "ego lite"}.get(key, key.title())
 
     def _copy_dir(self) -> Optional[str]:
         browser = self._browser_name()

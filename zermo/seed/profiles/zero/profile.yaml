@@ -1,5 +1,6 @@
 display_name: Zero
 description_auto: false
+description: 主人之下的总负责，拿主意、把活分给 Hermes 和其他机器人、验收结果。
 ui_meta:
   hermes-bots:
     pinned: true

@@ -37,3 +37,11 @@ wake_word:
     - 嗨 zero
     - zero
     - 零
+security:
+  # VPN/Clash fake-ip mode answers DNS with 198.18.0.0/15; without this every site looks internal and gets blocked.
+  fake_ip_ranges:
+  - 198.18.0.0/15
+skills:
+  # Zero uses the whole Hermes skill library; skills in Zero's own folder win on a name clash.
+  external_dirs:
+  - ../../skills

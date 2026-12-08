@@ -37,3 +37,7 @@ wake_word:
     - 嗨 hermes
     - hermes
     - 赫尔墨斯
+security:
+  # VPN/Clash fake-ip mode answers DNS with 198.18.0.0/15; without this every site looks internal and gets blocked.
+  fake_ip_ranges:
+  - 198.18.0.0/15

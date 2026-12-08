@@ -8371,11 +8371,36 @@ function validateDesktopProfileRoute(route: DesktopProfileRoute) {
   }
 }
 
+// Zermo: Zero is the lead agent (highest authority under the owner); Hermes is
+// the action/editing bot that works under Zero. True when Zero's home exists.
+function zeroProfileInstalled(): boolean {
+  return fs.existsSync(path.join(HERMES_HOME, 'profiles', 'zero', 'config.yaml'))
+}
+
+// With no explicit default yet, Zero becomes the default agent. Once the owner
+// picks another agent as default that choice is kept (the route is no longer null).
+function seedZeroDefaultRoute() {
+  if (!zeroProfileInstalled() || desktopProfilePreferences.getDefault()) {
+    return
+  }
+
+  try {
+    desktopProfilePreferences.setDefault({ connectionId: null, profile: 'zero' })
+  } catch (error) {
+    console.warn('[zermo] could not make Zero the default agent:', error)
+  }
+}
+
 function readActiveDesktopProfile() {
-  // Zero fork: the app always opens on Hermes (the default profile, the 会话
-  // tab), whichever bot was used last. The last-used value is still recorded
-  // for anything else that reads it, it just no longer picks the launch.
-  return desktopProfilePreferences.readActive() === null ? null : 'default'
+  // Zero fork: the app always opens on Zero (the lead agent), whichever bot was
+  // used last. The last-used value is still recorded for anything else that
+  // reads it, it just no longer picks the launch. Falls back to Hermes only
+  // when Zero's profile is missing.
+  if (desktopProfilePreferences.readActive() === null) {
+    return null
+  }
+
+  return zeroProfileInstalled() ? 'zero' : 'default'
 }
 
 function writeActiveDesktopProfile(name: string | null): string | null {
@@ -17264,6 +17289,8 @@ app.whenReady().then(async () => {
   if (NVIDIA_DRIVER_MAJOR !== null) {
     rememberLog(nvidiaEglRecovery.startupMessage)
   }
+
+  seedZeroDefaultRoute()
 
   // Post-update relaunch detection (App Installer arm): when the previous
   // version wrote the one-shot pending-relaunch marker before quitting into

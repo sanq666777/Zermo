@@ -18,7 +18,8 @@
 #>
 [CmdletBinding()]
 param(
-  [switch]$SkipBuild
+  [switch]$SkipBuild,
+  [switch]$NoPause
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,7 +29,7 @@ $Release = Join-Path $Root 'release'
 $Data = Join-Path $Root 'data'
 
 function Step([string]$Text) { Write-Host ''; Write-Host "== $Text" -ForegroundColor Cyan }
-function Fail([string]$Text) { Write-Host "失败：$Text" -ForegroundColor Red; Read-Host '按回车退出'; exit 1 }
+function Fail([string]$Text) { Write-Host "失败：$Text" -ForegroundColor Red; if (-not $NoPause) { Read-Host '按回车退出' }; exit 1 }
 function Have([string]$Name) { [bool](Get-Command $Name -ErrorAction SilentlyContinue) }
 
 function Winget-Install([string]$Id, [string]$Extra = '') {
@@ -122,7 +123,7 @@ $seed = Join-Path $Data 'seed'
 New-Item -ItemType Directory -Force -Path $Data | Out-Null
 # 种子只补缺，不覆盖（已有的 data\seed 可能被你改过）。
 robocopy (Join-Path $PSScriptRoot 'seed') $seed /E /XC /XN /XO /R:1 /W:1 /NFL /NDL /NP /NJH /NJS | Out-Null
-foreach ($name in @('start.bat')) {
+foreach ($name in @('start.bat', 'sync-official.bat')) {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $Root $name) -Force
 }
 
@@ -171,4 +172,4 @@ Step '完成'
 Write-Host "应用：$exe"
 Write-Host "数据：$Data\home（第一次打开时从种子建好）"
 Write-Host '双击桌面上的 Zermo 打开，第一次进去在设置里填上自己的模型。'
-Read-Host '按回车关闭'
+if (-not $NoPause) { Read-Host '按回车关闭' }

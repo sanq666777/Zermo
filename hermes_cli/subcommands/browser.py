@@ -22,7 +22,7 @@ def build_browser_parser(subparsers) -> None:
              "run only with the user's explicit OK; loses unsaved tabs)")
     browser_close.add_argument(
         "--browser",
-        help="Override detected default browser (chrome/edge/brave/brave-origin/chromium)")
+        help="Override detected default browser (chrome/edge/brave/brave-origin/chromium/ego)")
 
     # Desktop-only plumbing (help hidden): Electron main reads the real-profile browser's cookies through it
     # to sign the in-app browser in (hermes_cli/browser_preview_signins.py).

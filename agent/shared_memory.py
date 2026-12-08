@@ -122,6 +122,7 @@ DEFAULT_RULES = r"""# 共享规矩（最高权力：主人）
 2. 共享画像靠相处累积：可以追加观察，但整体重写要主人同意。
 3. 每个机器人只写自己的对接笔记；所有人的笔记和名册都能读。
 4. 拿不准是不是越权时，停下来问主人，不要先做再解释。
+5. 主人之下 Zero 统筹全局：活由 Zero 拿主意和分派，Hermes 和其他机器人按 Zero 的安排做事、做完向 Zero 交差。Zero 也不能越过主人。
 """
 
 
@@ -845,8 +846,9 @@ def cross_profile_denied(filepath: str | Path, *, root: str | Path | None = None
                          actor: str | None = None) -> str | None:
     """机器人只能写自己的档案；共享层由 memory 工具按目标专门管。
 
-    层级：hermes（default）与 zero 是同级，互不改对方档案；二者都是所有新建机器人的上级，
-    可随时改下级档案。下级（新建机器人）之间同级，互不修改。
+    层级：zero 是主人之下的最高一级，可改 hermes（default）和所有下级的档案；hermes 是
+    zero 手下的动作/剪辑机器人，不能改 zero 的档案，但仍可改它自己建的下级。
+    下级（新建机器人）之间同级，互不修改。
     """
     base = Path(root) if root is not None else get_default_hermes_root()
     home = Path(actor_home) if actor_home is not None else get_hermes_home()
@@ -860,9 +862,8 @@ def cross_profile_denied(filepath: str | Path, *, root: str | Path | None = None
         return message
 
     if actor in ("default", "zero"):
-        # The two main bots are peers to each other and superiors to every bot they built.
-        # Each writes its own home; neither may edit the other's profile, but both may edit
-        # their subordinates' (the bots built under them).
+        # Zermo: zero leads; hermes (default) works under zero. Zero may edit hermes's
+        # profile, hermes may not edit zero's. Both may edit the bots built under them.
         peer = "zero" if actor == "default" else "default"
         profiles = base / "profiles"
         target_profile_name = None
@@ -878,19 +879,18 @@ def cross_profile_denied(filepath: str | Path, *, root: str | Path | None = None
                 # The actor's own profile is always writable, however old it is.
                 return None
             if target_profile_name == peer:
-                return _deny(f"越权：`{actor}` 与 `{peer}` 是同级，不能修改对方的档案。"
-                             "需要改先告诉主人，由主人决定。")
+                if actor == "zero":
+                    return None
+                return _deny("越权：zero 是 hermes 的上级，hermes 不能修改 zero 的档案。"
+                             "需要改先告诉 zero 或主人。")
             # A subordinate bot built under this main bot: the superior may edit it.
             return None
         # Target is not inside a named profile. The shared layer stays writable by main bots
-        # (managed through the memory tools); the default (hermes) root home is a peer for zero.
+        # (managed through the memory tools); the default (hermes) root home is zero's subordinate.
         if _under(filepath, base / SHARED_DIRNAME):
             return None
         if _under(filepath, base):
-            if actor == "default":
-                return None
-            return _deny(f"越权：`{actor}` 与 `default` 是同级，不能修改对方的档案。"
-                         "需要改先告诉主人，由主人决定。")
+            return None
         return None
     if _under(filepath, base / SHARED_DIRNAME):
         return _deny("越权：不能直接写共享记忆。补画像用 memory 的 target='user'，"
