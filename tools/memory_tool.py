@@ -283,7 +283,7 @@ def _invalid(message: str) -> tuple[str, str]:
 
 
 GROWTH_TARGETS = ("soul", "card", "note", "proposal")
-ENTRY_KINDS = ("fact", "preference", "correction", "method", "event", "routine", "person", "place",
+ENTRY_KINDS = ("open", "fact", "preference", "correction", "method", "event", "routine", "person", "place",
                "decision", "promise", "relationship", "shared")
 
 
@@ -494,15 +494,17 @@ MEMORY_SCHEMA: dict[str, Any] = {
                         "action": {"type": "string", "enum": ["add", "patch", "remove"]},
                         "kind": {
                             "type": "string",
-                            "enum": ["fact", "preference", "correction", "method", "event", "routine", "person",
-                                     "place", "decision", "promise", "relationship", "shared"],
+                            "enum": ["open", "fact", "preference", "correction", "method", "event", "routine",
+                                     "person", "place", "decision", "promise", "relationship", "shared"],
                             "description": (
                                 "'add' only, optional: what kind of memory this is. What is between you and the "
                                 "person is kept far longer than ordinary notes and shown to you first: 'promise' "
                                 "(something either of you committed to), 'decision' (a call you made together or "
                                 "they settled), 'relationship' (how you get along, trust, how that has changed), "
-                                "'shared' (something you went through together). Omit it and the kind is guessed "
-                                "from the wording."),
+                                "'shared' (something you went through together). 'open' is work still unfinished "
+                                "when a conversation stops — what is pending, what is waiting on whom, and the next "
+                                "step — so any later conversation picks it up; remove it once it is done. Omit it "
+                                "and the kind is guessed from the wording."),
                         },
                         "content": {
                             "type": "string",

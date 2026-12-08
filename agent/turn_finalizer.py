@@ -841,10 +841,22 @@ def finalize_turn(
     # Skill trigger: decided ONCE, from the tool iterations THIS turn used, before post_llm_call so
     # the hook's review_signals and the review spawn below agree.
     _should_review_skills = skill_review_due(agent)
+    # Zermo: a turn that hands work back to the owner, or the first turn after a chat left work open,
+    # is reviewed now instead of waiting for the 10-turn nudge — otherwise the "open" memory entry
+    # that carries the task into the next conversation is never written, or never closed.
+    _open_work_review = False
+    if not _should_review_memory and final_response and not interrupted:
+        try:
+            from agent.open_work import open_work_review_due
+            _open_work_review = open_work_review_due(agent, final_response)
+        except Exception as exc:
+            logger.debug("open-work review check skipped: %s", exc)
+        if _open_work_review:
+            _should_review_memory = True
     # Review gate: trivial turns (greetings, acknowledgements) must not spend a review fork.
     # Explicit /refine never reaches this path and is unaffected.
     _worth_reviewing = True if not (_should_review_memory or _should_review_skills) else (
-        review_worth_running(original_user_message, final_response, messages)
+        _open_work_review or review_worth_running(original_user_message, final_response, messages)
     )
     _platform = getattr(agent, "platform", None) or ""
     _response_transformed = False

@@ -45,7 +45,7 @@ _PROTECTED_WEIGHTS = {"core", "pinned", "钉", "核心"}
 # Zero fork: "promise" and "shared" (things lived through together) join "relationship" and
 # "decision" as what is between the person and the agent; they rank and sink like the
 # rules DEEP.md gives for 拍板过的事 and 核心相处结论.
-_KIND_WEIGHT = {"correction": 2.0, "promise": 1.8, "preference": 1.5, "decision": 1.4,
+_KIND_WEIGHT = {"open": 2.2, "correction": 2.0, "promise": 1.8, "preference": 1.5, "decision": 1.4,
                 "shared": 1.35, "relationship": 1.3, "person": 1.25, "method": 1.2, "place": 1.1,
                 "fact": 1.0, "event": 0.9, "routine": 0.8}
 _ACTIVITY_HALF_LIFE_DAYS = 3.0

@@ -552,6 +552,23 @@ _REMINDER_REVIEW_BLOCK = (
     "time they mean.\n\n"
 )
 
+# Zermo: unfinished work must survive the conversation it started in. The next chat starts with
+# only memory and a short digest of recent chats, so a hand-off ("restart, then open a new chat to
+# verify"), a promise to continue, or a task blocked on the owner is lost unless it is written down
+# here — and an entry that is never closed keeps pulling every later chat back to finished work.
+_OPEN_WORK_REVIEW_BLOCK = (
+    "**Unfinished work** (memory tool, target='memory', kind='open'): look at how the conversation "
+    "ENDS. If something is still pending — you asked the user to do something and come back "
+    "(restart, test, log in, check a result), you said you would continue or retry later, the task is "
+    "blocked on them or on an outside service, or it was cut off midway — save ONE entry, written so "
+    "a fresh conversation with none of this context can act on it: what the task is, where it "
+    "stands, what is being waited on, and the concrete next step (paths, names, commands if they "
+    "matter). Keep one entry per task: update the existing 'open' entry with replace instead of "
+    "adding another. If this conversation FINISHED a task that has an 'open' entry in memory, or the "
+    "user dropped it, remove that entry. Nothing pending and nothing closed: write nothing for this "
+    "part.\n\n"
+)
+
 _MEMORY_REVIEW_PROMPT = (
     "Review the conversation above and consider saving to memory or growth if appropriate.\n\n"
     "Memory has " + _MEMORY_ROUTING_BLOCK +
@@ -1780,6 +1797,7 @@ def spawn_background_review_thread(
     if review_memory:
         from agent.zero_only import is_zero
 
+        prompt += _OPEN_WORK_REVIEW_BLOCK
         if is_zero():
             prompt += _REMINDER_REVIEW_BLOCK
     if focus := (focus or "").strip():

@@ -32,7 +32,7 @@ _SKIP_SOURCES = {"cron", "tool", "kanban", "subagent", "delegate", "background_r
 # Where the last conversation left off is what a bare "验证" / "继续" in a new chat refers to,
 # and that hand-off sits at the END of the last reply ("重启后新开对话来验证"), so the newest
 # conversation keeps its last asks and the tail of its last answer instead of a 70-char head.
-HANDOFF_WINDOW_S = 12 * 3600
+HANDOFF_WINDOW_S = 72 * 3600
 HANDOFF_ASKS = 3
 HANDOFF_ASK_CHARS = 160
 HANDOFF_TAIL_CHARS = 420
@@ -169,7 +169,9 @@ def recent_conversations_block(home: str | Path | None, current_session_id: str 
         lines.append(
             f"### 上一个对话停在哪里（{newest['when']}「{newest['title'] or newest['first']}」）\n"
             "主人新开对话时如果只说了一两个字（“验证”“继续”“好了”“结果呢”），多半指的就是这里没做完的事："
-            "你结尾让他做的、你答应接着做的、等他回来确认的。先按这里接上去做，确实对不上再问。"
+            "你结尾让他做的、你答应接着做的、等他回来确认的。先按这里接上去做。"
+            "这里和记忆里“还没做完的事”都对不上时，先用 session_search 搜一下之前的对话再决定，"
+            "让主人重讲一遍是最后一步——他已经讲过了。"
         )
         if newest.get("recent_asks"):
             lines.append("主人最后几句：" + " / ".join(f"“{t}”" for t in newest["recent_asks"]))

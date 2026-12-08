@@ -67,6 +67,9 @@ _SHARED_WORDS = ("一起", "那次", "我们俩", "共同", "第一次")
 # Kinds that hold what is between the person and the agent; the prompt shows them first.
 BOND_KINDS = ("promise", "decision", "relationship", "shared")
 BOND_KIND_LABELS = {"promise": "承诺", "decision": "决定", "relationship": "关系", "shared": "共同经历"}
+OPEN_SECTION_INTRO = (
+    "还没做完的事（不管在哪个对话里开始的，都还算数）：主人回来只说一句“验证”“继续”“好了”，多半就是指这里。"
+    "先接着这里办；办完了，或者主人说不用了，就用 memory 把那一条删掉，不然下次还会当成没做完。\n")
 
 
 def _infer_entry_kind(text: str) -> str:
@@ -1183,18 +1186,27 @@ class MemoryStore:
             # along, what you went through together) comes first, so it is read before the rest.
             from agent.memory_index import split_meta
 
-            bond, rest = [], []
+            opened, bond, rest = [], [], []
             for entry in entries:
                 kind = self._entry_kind_of(entry)
                 shown = split_meta(entry)[0] or entry
-                if kind in BOND_KINDS:
+                if kind == "open":
+                    opened.append(shown)
+                elif kind in BOND_KINDS:
                     bond.append(f"[{BOND_KIND_LABELS[kind]}] {shown}")
                 else:
                     rest.append(entry)
+            sections = []
+            if opened:
+                # Unfinished work outlives the conversation it started in: a new chat, a restart or
+                # a compaction must not make it disappear, so it is read before anything else.
+                sections.append(OPEN_SECTION_INTRO + ENTRY_DELIMITER.join(opened))
             if bond:
-                body = "你们之间：\n" + ENTRY_DELIMITER.join(bond)
-                if rest:
-                    body += "\n\n其他：\n" + ENTRY_DELIMITER.join(rest)
+                sections.append("你们之间：\n" + ENTRY_DELIMITER.join(bond))
+            if rest:
+                sections.append(("其他：\n" if sections else "") + ENTRY_DELIMITER.join(rest))
+            if sections:
+                body = "\n\n".join(sections)
         return f"{sep}\n{title} [{self._usage_pct(target, len(content))}]\n{sep}\n{body}"
 
     def _entry_kind_of(self, entry: str) -> str:
