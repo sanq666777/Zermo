@@ -169,7 +169,11 @@ def message_agent_tool(target: str = "", message: str = "", task_id: Optional[st
             _profile_name as _self_profile_name, _roster, is_bot_mode_managed,
         )
 
-        if _session_title(agent) != BOT_CHAT_TITLE:
+        # Same gate as the injection (message_agent_authorized): Hermes and Zero may hand work to
+        # each other from any of their chats. Checking only the Bot Chat title here advertised the
+        # tool in their ordinary chats and then refused every call, so Zero fell back to shelling
+        # out `hermes chat -q` and treated the handoff as asking for advice.
+        if _session_title(agent) != BOT_CHAT_TITLE and not message_agent_authorized(agent):
             return _err("message_agent is only available in a Bot Mode 'Bot Chat' session. "
                         "This session is not one; do not retry.")
         if not is_bot_mode_managed(home):
