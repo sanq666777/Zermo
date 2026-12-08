@@ -58,6 +58,16 @@ if ($missing) { Add-Content -LiteralPath $attr -Value $missing -Encoding ASCII }
 
 Step '只读拉取官方 main'
 Invoke-Git fetch --no-tags $Official "+main:$CheckRef"
+# 浅克隆的仓库拉官方时，历史可能在新提交中间被截断；那样合并虽然能做，推到 GitHub 时会因为
+# 缺对象被拒（index-pack failed）。截断点落在这次要合的范围里，就往回补历史，直到补齐为止。
+$shallowFile = Join-Path $App '.git\shallow'
+for ($i = 0; $i -lt 6 -and (Test-Path $shallowFile); $i++) {
+  $cut = @(Get-Content -LiteralPath $shallowFile)
+  $range = @(& git -C $App rev-list "$Main..$CheckRef")
+  if (-not ($cut | Where-Object { $range -contains $_ })) { break }
+  Write-Host '历史在新提交中间被截断，往回补 3000 个提交……'
+  Invoke-Git fetch --no-tags --deepen=3000 $Official "+main:$CheckRef"
+}
 $officialSha = (& git -C $App rev-parse $CheckRef).Trim()
 $count = [int](& git -C $App rev-list --count "$Main..$CheckRef")
 Write-Host "官方最新：$($officialSha.Substring(0, 10))，有 $count 个新提交还没合进来。"
