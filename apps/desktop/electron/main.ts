@@ -738,6 +738,7 @@ import { isPackagedInstallPath as isPackagedInstallPathUnderRoots } from './work
 import { readWslWindowsClipboardImage } from './wsl-clipboard-image'
 import { resolvePickerDefaultPath, setActiveGatewayProfile, setWslBridgeProfileState } from './wsl-path-bridge'
 import { registerZeroLoginIpc, ZERO_LOGIN_PARTITION_PREFIX } from './zero-login-window'
+import { startZeroPageBridge } from './zero-page-bridge'
 
 const IDENTITY_APP_NAME: string | null = applyDesktopIdentity(app)
 const USER_DATA_OVERRIDE: string | undefined = process.env.HERMES_DESKTOP_USER_DATA_DIR
@@ -16134,6 +16135,19 @@ ipcMain.on('hermes:devtools:disable-f12', (_event, on) => {
     rememberLog(`[disable-f12] write failed: ${errorMessage(error)}`)
   }
 })
+
+// Hidden platform pages for publishing (electron/zero-page-bridge.ts): same partition and browser
+// identity as the sign-in window, never on screen — how the original Zero published.
+let stopZeroPageBridge: (() => void) | null = null
+
+app.whenReady().then(() => {
+  stopZeroPageBridge = startZeroPageBridge({
+    distDir: path.join(HERMES_HOME, 'distribution'),
+    getSession: accountId => session.fromPartition(ZERO_LOGIN_PARTITION_PREFIX + accountId),
+    log: rememberLog
+  })
+})
+app.on('will-quit', () => stopZeroPageBridge?.())
 
 // Platform sign-in for distribution accounts: a Hermes window per account
 // (electron/zero-login-window.ts), never the user's external browser.

@@ -159,13 +159,21 @@ function storageCookies(id) {
   return ((state && state.cookies) || []).filter((c) => !c.expires || c.expires < 0 || c.expires > now)
 }
 
-async function ensureContext(account, { headless = true } = {}) {
+async function ensureContext(account, { headless = true, authNames = null } = {}) {
   const existing = contexts.get(account.id)
   if (existing && existing.headless === headless) {
     touch(existing)
     return existing.ctx
   }
   if (existing) await closeAccount(account.id)
+  const info = headless ? bridgeInfo() : null
+  if (info && (await bridgeAlive(info))) {
+    const ctx = makeBridgeContext(info, account, authNames || [])
+    const entry = { id: account.id, ctx, headless, bridge: true }
+    contexts.set(account.id, entry)
+    touch(entry)
+    return ctx
+  }
   const browser = await ensureBrowser(headless)
   const file = store.storageFile(account.id)
   const fresh = store.readAccounts().find((a) => a.id === account.id) || account
@@ -209,6 +217,115 @@ async function closeAll() {
   browsers.clear()
 }
 
+/* ---------------- 应用内隐藏窗口（和以前的 Zero 一样） ----------------
+ * Zermo 桌面端在自己进程里开一个看不见、不进任务栏的窗口来承载平台页面，用的是这个账号登录时的
+ * 同一个分区（同一份 cookie、localStorage 和浏览器身份）。它把地址和口令写在数据目录的
+ * page-bridge.json 里。拿得到就用它；拿不到（比如服务单独跑）才退回自带的无头浏览器。 */
+
+function bridgeInfo() {
+  const info = store.readJson(path.join(store.paths().dist, 'page-bridge.json'), null)
+  return info && info.port && info.token ? info : null
+}
+
+function bridgeCall(info, route, body) {
+  const http = require('http')
+  const data = Buffer.from(JSON.stringify(body || {}), 'utf8')
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { host: '127.0.0.1', port: info.port, path: route, method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Content-Length': data.length, 'x-bridge-token': info.token } },
+      (res) => {
+        const chunks = []
+        res.on('data', (c) => chunks.push(c))
+        res.on('end', () => {
+          try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')) } catch (e) { reject(e) }
+        })
+      }
+    )
+    req.on('error', reject)
+    req.setTimeout(240000, () => req.destroy(new Error('应用内页面没有响应')))
+    req.end(data)
+  })
+}
+
+async function bridgeAlive(info) {
+  try {
+    const r = await bridgeCall(info, '/url', { accountId: 'probe' })
+    return !!r && (r.ok === true || r.error === 'page not open')
+  } catch {
+    return false
+  }
+}
+
+function makeBridgePage(info, accountId, authNames) {
+  let currentUrl = 'about:blank'
+  let opened = false
+  const call = async (route, body) => {
+    const r = await bridgeCall(info, route, Object.assign({ accountId }, body || {}))
+    if (r && r.url) currentUrl = r.url
+    if (!r || r.ok === false) throw new Error((r && r.error) || '应用内页面出错')
+    return r
+  }
+  return {
+    __bridge: true,
+    async goto(url) {
+      if (!opened) {
+        const state = store.readJson(store.storageFile(accountId), { cookies: [] })
+        await call('/open', { url, cookies: state.cookies || [], authNames })
+        opened = true
+      } else {
+        await call('/goto', { url })
+      }
+      return null
+    },
+    url() { return currentUrl },
+    async waitForTimeout(ms) {
+      await new Promise((r) => setTimeout(r, ms))
+      if (opened) await call('/url').catch(() => {})
+    },
+    async evaluate(fnOrCode) {
+      const code = typeof fnOrCode === 'function' ? '(' + fnOrCode.toString() + ')()' : String(fnOrCode)
+      return (await call('/eval', { code })).value
+    },
+    async waitForFunction(expr, opts = {}) {
+      const end = Date.now() + Number(opts.timeout || 30000)
+      const code = typeof expr === 'function' ? '(' + expr.toString() + ')()' : String(expr)
+      while (Date.now() < end) {
+        try { if ((await call('/eval', { code: '!!(' + code + ')' })).value) return true } catch {}
+        await new Promise((r) => setTimeout(r, 500))
+      }
+      throw new Error('waitForFunction timeout')
+    },
+    async bringToFront() {},
+    async close() { await bridgeCall(info, '/close', { accountId }).catch(() => {}) }
+  }
+}
+
+function makeBridgeContext(info, account, authNames) {
+  const page = makeBridgePage(info, account.id, authNames)
+  return {
+    __bridge: true,
+    pages() { return [page] },
+    async newPage() { return page },
+    async cookies() {
+      const r = await bridgeCall(info, '/cookies', { accountId: account.id })
+      return (r && r.ok && r.cookies) || []
+    },
+    // The partition is the source of truth; mirror it into the service's storage so the other
+    // paths (shallow status, "打开后台") see the same session.
+    async storageState({ path: file } = {}) {
+      const cookies = await this.cookies().catch(() => [])
+      if (file && cookies.length) {
+        const prev = store.readJson(file, { origins: [] })
+        store.writeJson(file, { cookies, origins: prev.origins || [] })
+      }
+    },
+    async close() { await page.close() },
+    browser() { return null },
+    on() {}
+  }
+}
+
 function domainHit(domain, domains) {
   const d = String(domain || '').replace(/^\./, '').toLowerCase()
   return domains.some((x) => d === x || d.endsWith('.' + x))
@@ -239,6 +356,7 @@ async function waitFor(cond, timeoutMs, everyMs = 1500) {
 const disguised = new WeakMap() // page -> the override promise
 
 async function firstPage(ctx) {
+  if (ctx && ctx.__bridge) return ctx.pages()[0]
   const pages = ctx.pages()
   const page = pages.length ? pages[pages.length - 1] : await ctx.newPage()
   // Await the override before the caller navigates: the first request must already look normal.

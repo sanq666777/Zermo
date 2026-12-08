@@ -111,7 +111,7 @@ async function logout(account) {
 }
 
 async function openPage(account, url, { headless = true } = {}) {
-  const ctx = await browser.ensureContext(account, { headless })
+  const ctx = await browser.ensureContext(account, { headless, authNames: spec(account.platform).authCookies })
   const page = await browser.firstPage(ctx)
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 })
