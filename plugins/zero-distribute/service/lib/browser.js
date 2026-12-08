@@ -85,16 +85,53 @@ const contexts = new Map() // account id -> { id, ctx, headless, timer }
 // its user agent says "HeadlessChrome" and its client hints carry the same brand. The "background"
 // browser is therefore a normal windowed Chromium parked off-screen, so to the platform it is an
 // ordinary desktop browser, and nobody sees a window.
+// Background publishing must never show a window (an off-screen window still sits in the taskbar),
+// so it stays truly headless; the headless tells are removed per page instead (see disguise()).
 async function ensureBrowser(headless) {
-  const key = headless ? 'background' : 'visible'
+  const key = headless ? 'headless' : 'headed'
   const existing = browsers.get(key)
   if (existing && existing.isConnected()) return existing
   const pw = resolvePlaywright()
-  const args = ['--disable-blink-features=AutomationControlled', '--no-sandbox']
-  if (headless) args.push('--window-position=-32000,-32000', '--window-size=1280,900', '--no-first-run', '--mute-audio')
-  const b = await pw.chromium.launch({ executablePath: resolveChromium(), headless: false, args })
+  const b = await pw.chromium.launch({
+    executablePath: resolveChromium(),
+    headless,
+    args: ['--disable-blink-features=AutomationControlled', '--no-sandbox', '--mute-audio']
+  })
   browsers.set(key, b)
   return b
+}
+
+// Headless Chromium announces itself twice: "HeadlessChrome" in the user agent, and a
+// "HeadlessChrome" brand in the client hints (navigator.userAgentData and the Sec-CH-UA headers).
+// Xiaohongshu's risk control answers that with HTTP 461 (slider). Override both on every page
+// before it loads anything, so the platform sees the same desktop Chrome the account signed in with.
+async function disguise(ctx, page, userAgent) {
+  const major = (/Chrome\/(\d+)/.exec(userAgent) || [])[1] || '130'
+  const brands = [
+    { brand: 'Chromium', version: major },
+    { brand: 'Google Chrome', version: major },
+    { brand: 'Not.A/Brand', version: '24' }
+  ]
+  try {
+    const cdp = await ctx.newCDPSession(page)
+    await cdp.send('Network.setUserAgentOverride', {
+      userAgent,
+      acceptLanguage: 'zh-CN,zh;q=0.9',
+      platform: 'Win32',
+      userAgentMetadata: {
+        brands,
+        fullVersionList: brands.map((b) => ({ brand: b.brand, version: b.brand === 'Not.A/Brand' ? '24.0.0.0' : major + '.0.0.0' })),
+        fullVersion: major + '.0.0.0',
+        platform: 'Windows',
+        platformVersion: '10.0.0',
+        architecture: 'x86',
+        bitness: '64',
+        model: '',
+        mobile: false,
+        wow64: false
+      }
+    })
+  } catch {}
 }
 
 // One stable desktop-Chrome user agent per account: the one the in-app login window used when the
@@ -132,15 +169,18 @@ async function ensureContext(account, { headless = true } = {}) {
   const browser = await ensureBrowser(headless)
   const file = store.storageFile(account.id)
   const fresh = store.readAccounts().find((a) => a.id === account.id) || account
+  const userAgent = accountUserAgent(fresh, browser)
   const ctx = await browser.newContext({
     storageState: fs.existsSync(file) ? file : undefined,
-    userAgent: accountUserAgent(fresh, browser),
+    userAgent,
     viewport: { width: 1280, height: 900 },
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
     acceptDownloads: true
   })
-  const entry = { id: account.id, ctx, headless }
+  // Popups and pages the platform opens on its own get the same disguise.
+  ctx.on('page', (p) => { if (!disguised.has(p)) disguised.set(p, disguise(ctx, p, userAgent)) })
+  const entry = { id: account.id, ctx, headless, userAgent }
   contexts.set(account.id, entry)
   touch(entry)
   return ctx
@@ -196,10 +236,18 @@ async function waitFor(cond, timeoutMs, everyMs = 1500) {
   return false
 }
 
+const disguised = new WeakMap() // page -> the override promise
+
 async function firstPage(ctx) {
   const pages = ctx.pages()
-  if (pages.length) return pages[pages.length - 1]
-  return await ctx.newPage()
+  const page = pages.length ? pages[pages.length - 1] : await ctx.newPage()
+  // Await the override before the caller navigates: the first request must already look normal.
+  if (!disguised.has(page)) {
+    const entry = [...contexts.values()].find((e) => e.ctx === ctx)
+    disguised.set(page, disguise(ctx, page, (entry && entry.userAgent) || accountUserAgent(null, ctx.browser())))
+  }
+  await disguised.get(page)
+  return page
 }
 
 async function readIdentity(page) {
