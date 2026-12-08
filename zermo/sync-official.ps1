@@ -35,7 +35,7 @@ function Done([int]$Code, [string]$Text, [string]$Color = 'Green') {
   if (-not $NoPause) { Read-Host '按回车关闭' | Out-Null }
   exit $Code
 }
-function Git { & git -C $App @args; if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') 失败（$LASTEXITCODE）" } }
+function Invoke-Git { & git -C $App @args; if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') 失败（$LASTEXITCODE）" } }
 
 Step '检查源码状态'
 $branch = (& git -C $App rev-parse --abbrev-ref HEAD).Trim()
@@ -44,10 +44,10 @@ $dirty = & git -C $App status --porcelain --untracked-files=no
 if ($dirty) { Done 1 "有未提交的修改，先提交再同步：`n$dirty" 'Red' }
 
 # rerere 记住每一处冲突的解法，下次同样的冲突自动套用；大合并里改名多，放宽改名检测上限。
-Git config rerere.enabled true
-Git config rerere.autoupdate true
-Git config merge.renameLimit 30000
-Git config merge.ours.driver true
+Invoke-Git config rerere.enabled true
+Invoke-Git config rerere.autoupdate true
+Invoke-Git config merge.renameLimit 30000
+Invoke-Git config merge.ours.driver true
 # 只写本机的 .git/info/attributes，不改官方的 .gitattributes：我们改写过的说明文件合并时保留我们的版本。
 $attr = Join-Path $App '.git\info\attributes'
 New-Item -ItemType Directory -Force -Path (Split-Path $attr) | Out-Null
@@ -57,7 +57,7 @@ $missing = $keep | Where-Object { $have -notcontains $_ }
 if ($missing) { Add-Content -LiteralPath $attr -Value $missing -Encoding ASCII }
 
 Step '只读拉取官方 main'
-Git fetch --no-tags $Official "+main:$CheckRef"
+Invoke-Git fetch --no-tags $Official "+main:$CheckRef"
 $officialSha = (& git -C $App rev-parse $CheckRef).Trim()
 $count = [int](& git -C $App rev-list --count "$Main..$CheckRef")
 Write-Host "官方最新：$($officialSha.Substring(0, 10))，有 $count 个新提交还没合进来。"
@@ -68,7 +68,7 @@ $name = "upstream/sync-$(Get-Date -Format 'yyyyMMdd')"
 if ($LASTEXITCODE -eq 0) { $name = "upstream/sync-$(Get-Date -Format 'yyyyMMdd-HHmm')" }
 
 Step "在单独分支 $name 上合并"
-Git switch -c $name
+Invoke-Git switch -c $name
 $message = "merge: 同步官方 hermes-agent main（$($officialSha.Substring(0, 10))，$count 个提交），保留 Zermo 的改动"
 & git -C $App merge --no-ff --no-edit -m $message $CheckRef
 if ($LASTEXITCODE -ne 0) {
@@ -80,7 +80,7 @@ if ($LASTEXITCODE -ne 0) {
       "解决原则：官方的新结构和修复全部收下，Zermo 的行为保留。解决完 git add、git commit，`n" +
       "再切回 $Main 重新运行本脚本（或 git merge --ff-only $name）。") 'Yellow'
   }
-  Git commit --no-edit
+  Invoke-Git commit --no-edit
 }
 
 Step '语法检查'
@@ -101,15 +101,15 @@ if ($python -and $changedPy.Count -gt 0) {
     'print("\n".join(bad)); sys.exit(1 if bad else 0)'
   & $python -c $check $list
   if ($LASTEXITCODE -ne 0) {
-    Git switch $Main
+    Invoke-Git switch $Main
     Done 3 "合并后的 Python 有语法错误，$Main 没有动，合并结果留在分支 $name。" 'Red'
   }
   Write-Host "检查了 $($changedPy.Count) 个改动的 Python 文件，没有语法错误。"
 }
 
 Step "并回 $Main"
-Git switch $Main
-Git merge --ff-only $name
+Invoke-Git switch $Main
+Invoke-Git merge --ff-only $name
 Write-Host "$Main 已更新到 $((& git -C $App rev-parse --short HEAD).Trim())。"
 
 if ($Build) {
