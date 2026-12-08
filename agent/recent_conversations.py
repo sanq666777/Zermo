@@ -33,9 +33,12 @@ _SKIP_SOURCES = {"cron", "tool", "kanban", "subagent", "delegate", "background_r
 # and that hand-off sits at the END of the last reply ("重启后新开对话来验证"), so the newest
 # conversation keeps its last asks and the tail of its last answer instead of a 70-char head.
 HANDOFF_WINDOW_S = 72 * 3600
-HANDOFF_ASKS = 3
-HANDOFF_ASK_CHARS = 160
-HANDOFF_TAIL_CHARS = 420
+HANDOFF_ASKS = 8
+HANDOFF_ASK_CHARS = 120
+HANDOFF_TAIL_CHARS = 600
+# A conversation this long was most likely left because it got crowded, not because the topic changed.
+LONG_CHAT_TURNS = 15
+LONG_CHAT_MESSAGES = 80  # tool calls and results count: a 10-ask chat can still fill the window
 
 # Turns stored with role=user that the owner did not type: compaction summaries and
 # background-process / runtime notices.
@@ -127,9 +130,11 @@ def recent_conversations_block(home: str | Path | None, current_session_id: str 
                 "first": _clip(users[0], LINE_CHARS),
                 "last_answer": _clip(answers[-1], LINE_CHARS) if answers else "",
                 "turns": len(users),
+                "messages": int(row["message_count"] or 0),
             }
             ended = float(row["last_activity_at"] or row["started_at"] or 0)
             if not picked and time.time() - ended <= HANDOFF_WINDOW_S:
+                item["goal"] = _clip(users[0], HANDOFF_ASK_CHARS * 2)
                 item["recent_asks"] = [_clip(t, HANDOFF_ASK_CHARS) for t in users[-HANDOFF_ASKS:]]
                 item["answer_tail"] = _tail(answers[-1], HANDOFF_TAIL_CHARS) if answers else ""
             picked.append(item)
@@ -166,19 +171,25 @@ def recent_conversations_block(home: str | Path | None, current_session_id: str 
     ]
     newest = picked[0]
     if newest.get("recent_asks") or newest.get("answer_tail"):
+        crowded = newest["turns"] >= LONG_CHAT_TURNS or newest["messages"] >= LONG_CHAT_MESSAGES
         lines.append(
-            f"### 上一个对话停在哪里（{newest['when']}「{newest['title'] or newest['first']}」）\n"
-            "主人新开对话时如果只说了一两个字（“验证”“继续”“好了”“结果呢”），多半指的就是这里没做完的事："
+            f"### 上一个对话停在哪里（{newest['when']}「{newest['title'] or newest['first']}」，{newest['turns']} 轮）\n"
+            + ("那个对话已经很长，主人多半是嫌它太挤才新开的：这是同一件事的延续，不是新话题。"
+               "那边的目标、做到哪、卡在哪，当成你已经知道的事接着干；记忆里“还没做完的事”是那边的任务快照，先看它。\n"
+               if crowded else "")
+            + "主人新开对话时如果只说了一两个字（“验证”“继续”“好了”“结果呢”），多半指的就是这里没做完的事："
             "你结尾让他做的、你答应接着做的、等他回来确认的。先按这里接上去做。"
             "这里和记忆里“还没做完的事”都对不上时，先用 session_search 搜一下之前的对话再决定，"
             "让主人重讲一遍是最后一步——他已经讲过了。"
         )
+        if newest.get("goal") and newest["turns"] > HANDOFF_ASKS:
+            lines.append(f"那个对话开头主人要的：“{newest['goal']}”")
         if newest.get("recent_asks"):
-            lines.append("主人最后几句：" + " / ".join(f"“{t}”" for t in newest["recent_asks"]))
+            lines.append("主人最后几句（从早到晚）：" + " / ".join(f"“{t}”" for t in newest["recent_asks"]))
         if newest.get("answer_tail"):
             lines.append(f"你最后一条回复的结尾：“{newest['answer_tail']}”")
         lines.append("### 更早的对话")
-    for item in picked:
+    for item in picked[1:] if (newest.get("recent_asks") or newest.get("answer_tail")) else picked:
         head = f"- {item['when']}「{item['title'] or item['first']}」{item['turns']} 轮：主人问“{item['first']}”"
         if item["last_answer"]:
             head += f"，你最后答“{item['last_answer']}”"

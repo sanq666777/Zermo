@@ -566,7 +566,13 @@ _OPEN_WORK_REVIEW_BLOCK = (
     "matter). Keep one entry per task: update the existing 'open' entry with replace instead of "
     "adding another. If this conversation FINISHED a task that has an 'open' entry in memory, or the "
     "user dropped it, remove that entry. Nothing pending and nothing closed: write nothing for this "
-    "part.\n\n"
+    "part.\n"
+    "When the conversation is LONG and the task is still in progress, the user may abandon this "
+    "crowded chat for a fresh one at any moment, usually without saying so. Then keep the 'open' "
+    "entry as a task snapshot even if nothing was handed off: the goal in the user's terms, what is "
+    "done (files, paths, versions), what was tried and ruled out and why, the current blocker, and "
+    "the next step. A fresh conversation reads this before anything else; if it is missing or stale "
+    "the user has to explain everything again. Keep it under about 600 characters.\n\n"
 )
 
 _MEMORY_REVIEW_PROMPT = (

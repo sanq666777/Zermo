@@ -50,12 +50,47 @@ def _has_open_entries(store: Any) -> bool:
     return False
 
 
+# A crowded conversation is the one the owner is about to abandon for a fresh chat, often without
+# a word of hand-off. While it stays crowded, refresh the task snapshot every few turns so the
+# snapshot is already in memory whenever they switch.
+CROWDED_CONTEXT_FRACTION = 0.35
+CROWDED_TURNS = 20
+SNAPSHOT_EVERY_TURNS = 4
+
+
+def conversation_crowded(agent: Any) -> bool:
+    """True when this conversation is long enough that the owner may move to a new chat."""
+    turns = int(getattr(agent, "_user_turn_count", 0) or 0)
+    if turns >= CROWDED_TURNS:
+        return True
+    compressor = getattr(agent, "context_compressor", None)
+    try:
+        used = int(getattr(compressor, "last_prompt_tokens", 0) or 0)
+        window = int(getattr(compressor, "context_length", 0) or 0)
+    except (TypeError, ValueError):
+        return False
+    return window > 0 and used >= window * CROWDED_CONTEXT_FRACTION
+
+
+def _snapshot_due(agent: Any) -> bool:
+    if not conversation_crowded(agent):
+        return False
+    turns = int(getattr(agent, "_user_turn_count", 0) or 0)
+    last = int(getattr(agent, "_open_work_snapshot_turn", -SNAPSHOT_EVERY_TURNS) or 0)
+    if turns - last < SNAPSHOT_EVERY_TURNS:
+        return False
+    agent._open_work_snapshot_turn = turns
+    return True
+
+
 def open_work_review_due(agent: Any, final_response: Any) -> bool:
     """Whether to run the memory review after this turn for unfinished work."""
     store = getattr(agent, "_memory_store", None)
     if store is None or "memory" not in (getattr(agent, "valid_tool_names", None) or ()):
         return False
     if reply_hands_off(final_response):
+        return True
+    if _snapshot_due(agent):
         return True
     first_turn = int(getattr(agent, "_user_turn_count", 0) or 0) <= 1
     return first_turn and _has_open_entries(store)
