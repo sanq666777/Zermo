@@ -110,8 +110,8 @@ async function logout(account) {
   return { ok: true }
 }
 
-async function openPage(account, url) {
-  const ctx = await browser.ensureContext(account, { headless: true })
+async function openPage(account, url, { headless = true } = {}) {
+  const ctx = await browser.ensureContext(account, { headless })
   const page = await browser.firstPage(ctx)
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 })
@@ -156,7 +156,7 @@ async function douyinContext(account) {
   return { ok: true, cookie, page, ctx }
 }
 
-const XHS_POST_NOTE_JS = (slot, bodyJSON) => `(() => {
+const XHS_POST_NOTE_JS = (slot, bodyJSON, headed = false) => `(() => {
   const K = ${JSON.stringify(slot)};
   const body = ${JSON.stringify(bodyJSON)};
   window[K] = { pending: true, at: Date.now() };
@@ -182,7 +182,7 @@ const XHS_POST_NOTE_JS = (slot, bodyJSON) => `(() => {
         if (!api) { const m = r(21069); if (m && m.LV) api = m.LV; }
         if (!url) { const m = r(89775); if (m && m.S && m.S.POST_NOTE) url = m.S.POST_NOTE; }
         if (!api || !url) { window[K] = { ok: false, error: '页面里没找到发布接口（小红书改版了）' }; return; }
-        api.post(url, body, { transform: false, extractData: false, timeout: 30000, headers: { 'Content-Type': 'application/json;charset=UTF-8' } }).then(
+        api.post(url, body, { transform: false, extractData: false, timeout: ${headed ? 180000 : 30000}, headers: { 'Content-Type': 'application/json;charset=UTF-8' } }).then(
           (res) => { window[K] = { ok: true, resJson: safe(res && res.data !== undefined ? res.data : res) }; },
           (e) => {
             // The page's interceptors reject with their own error objects: the platform's answer may sit
@@ -200,9 +200,12 @@ const XHS_POST_NOTE_JS = (slot, bodyJSON) => `(() => {
   return true;
 })()`
 
-async function xhsContext(account) {
+async function xhsContext(account, { headed = false } = {}) {
   const s = spec('xiaohongshu')
-  const { ctx, page } = await openPage(account, s.uploadUrl)
+  const { ctx, page } = await openPage(account, s.uploadUrl, { headless: !headed })
+  if (headed) {
+    try { await page.bringToFront() } catch {}
+  }
   await page.waitForTimeout(1500)
   const url = page.url()
   if (s.loginPageUrlRe.test(url) || !s.loggedInUrlRe.test(url)) {
@@ -228,11 +231,13 @@ async function xhsContext(account) {
   const postNote = async (bodyJSON) => {
     const slot = '__hermesXhsNote' + Date.now() + '_' + ++postSeq
     try {
-      await page.evaluate(XHS_POST_NOTE_JS(slot, bodyJSON))
+      await page.evaluate(XHS_POST_NOTE_JS(slot, bodyJSON, headed))
     } catch (e) {
       return { ok: false, error: '页面里发起发布失败：' + String((e && e.message) || e) }
     }
-    for (let i = 0; i < 70; i++) {
+    // A visible window may be waiting on the owner to pass the platform's slider check.
+    const polls = headed ? 360 : 70
+    for (let i = 0; i < polls; i++) {
       await page.waitForTimeout(500)
       let st = null
       try {

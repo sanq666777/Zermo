@@ -966,6 +966,17 @@ export function ZeroPublishPage() {
                                   {targetLabel(target)}
                                 </span>
                               </div>
+                              {target.step && target.status !== 'published' && target.status !== 'dry_run' ? (
+                                <span
+                                  className={`pl-4 text-[0.625rem] leading-relaxed ${
+                                    target.status === 'failed' || target.status === 'need_login'
+                                      ? 'text-red-400'
+                                      : 'text-(--ui-text-tertiary)'
+                                  }`}
+                                >
+                                  {target.step}
+                                </span>
+                              ) : null}
                               {target.hint ? (
                                 <span className="pl-4 text-[0.625rem] leading-relaxed text-amber-500/90">{target.hint}</span>
                               ) : null}

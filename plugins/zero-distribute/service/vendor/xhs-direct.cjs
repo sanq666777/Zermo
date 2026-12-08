@@ -441,6 +441,10 @@ async function createNoteViaPage(postNote, bodyJSON) {
   const msg = platformMsg || (generic ? '' : r.error) ||
     ('平台没有给出原因（HTTP ' + (r.httpStatus || '?') + (r.code !== undefined && r.code !== null ? '，code ' + r.code : '') + '）');
   const detail = JSON.stringify({ httpStatus: r.httpStatus || 0, code: r.code, resp: r.resp || null }).slice(0, 1200);
+  if (Number(r.httpStatus) === 461) {
+    // 461 is Xiaohongshu's human-check answer (slider captcha), not a bad request.
+    return { ok: false, stage: 'create', needVerify: true, error: '小红书要求人机验证（滑块），没完成验证就发不出去', respStatus: 461, respText: detail };
+  }
   if (/验证|频繁|风控/.test(String(msg))) {
     return { ok: false, stage: 'create', error: '平台要求验证码/风控验证：' + msg, needManual: true, respText: detail };
   }
@@ -529,7 +533,7 @@ async function publishDirectInner(o) {
     ? await createNoteViaPage(o.postNote, bodyJSON)
     : await createNote({ cookie: o.cookie, bodyJSON, sign: o.sign, xsc: o.xsc });
   step('create', { ok: created.ok, noteId: created.noteId || '' });
-  if (!created.ok) return { ok: false, stage: created.stage, error: created.error, steps, needManual: created.needManual, respStatus: created.respStatus, respText: created.respText, warnings };
+  if (!created.ok) return { ok: false, stage: created.stage, error: created.error, steps, needManual: created.needManual, needVerify: created.needVerify, respStatus: created.respStatus, respText: created.respText, warnings };
   return { ok: true, noteId: created.noteId, fileId: up.fileId, original, steps, warnings };
 }
 

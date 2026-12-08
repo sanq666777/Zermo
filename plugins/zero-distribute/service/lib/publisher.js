@@ -122,8 +122,8 @@ async function runDouyin(account, target, media) {
   })
 }
 
-async function runXhs(account, target, media) {
-  const ctx = await platforms.xhsContext(account)
+async function runXhs(account, target, media, opts = {}) {
+  const ctx = await platforms.xhsContext(account, { headed: !!opts.headed })
   if (!ctx.ok) return { ok: false, needLogin: ctx.needLogin, stage: 'login', error: ctx.error }
   return xhsDirect.publishDirect({
     cookie: ctx.cookie,
@@ -260,13 +260,27 @@ async function createJob(opts) {
       t.failedBeforeStart = true
     }
   }
-  job.state = 'finished'
-  job.finishedAt = new Date().toISOString()
-  store.writeJob(job)
-  if (dryRun || job.targets.every((t) => t.failedBeforeStart || t.status === 'unsupported')) {
+  const nothingToRun = dryRun || job.targets.every((t) => t.failedBeforeStart || t.status === 'unsupported')
+  if (nothingToRun) {
+    job.state = 'finished'
+    job.finishedAt = new Date().toISOString()
+    store.writeJob(job)
     return { ok: true, job }
   }
-  setImmediate(() => processJob(job).catch(() => {}))
+  // Not finished yet: the page follows a job until it says finished, so marking it finished here
+  // froze every row at "等待" while the upload was still running.
+  job.state = 'queued'
+  store.writeJob(job)
+  setImmediate(() =>
+    processJob(job).catch((e) => {
+      job.state = 'finished'
+      job.finishedAt = new Date().toISOString()
+      for (const t of job.targets) {
+        if (t.status === 'queued' || t.status === 'running') Object.assign(t, { status: 'failed', step: '发布中断：' + String((e && e.message) || e) })
+      }
+      store.writeJob(job)
+    })
+  )
   return { ok: true, job }
 }
 
@@ -286,6 +300,15 @@ async function processJob(job) {
     let res = null
     try {
       res = await runTarget(account, target, job.media)
+      if (res && !res.ok && res.needVerify && account.platform === 'xiaohongshu') {
+        // 461 = the platform wants a human check (slider). The headless browser cannot show it, so
+        // redo this note in a visible window: the page's own captcha appears there, and once it is
+        // passed the page's request goes through.
+        patchTarget(job, target.key, {
+          step: '小红书要求人机验证：已弹出小红书窗口，请在窗口里完成滑块验证（3 分钟内），完成后会自动继续发布'
+        })
+        res = await runXhs(account, target, job.media, { headed: true })
+      }
     } catch (e) {
       res = { ok: false, stage: 'unknown', error: String((e && e.message) || e) }
     }
