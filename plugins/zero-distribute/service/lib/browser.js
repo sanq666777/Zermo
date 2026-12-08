@@ -270,9 +270,19 @@ function makeBridgePage(info, accountId, authNames) {
     __bridge: true,
     async goto(url) {
       if (!opened) {
-        const state = store.readJson(store.storageFile(accountId), { cookies: [] })
+        const state = store.readJson(store.storageFile(accountId), { cookies: [], origins: [] })
         await call('/open', { url, cookies: state.cookies || [], authNames })
         opened = true
+        // Fill in localStorage the partition is missing (Douyin keeps its request-signing keys,
+        // security-sdk/*, there). Only absent keys are written; the page's own values win.
+        let origin = ''
+        try { origin = new URL(currentUrl).origin } catch {}
+        const saved = (state.origins || []).find((o) => o && o.origin === origin)
+        if (saved && Array.isArray(saved.localStorage) && saved.localStorage.length) {
+          const entries = saved.localStorage.map((e) => [String(e.name), String(e.value)])
+          const r = await call('/eval', { code: `(() => { let n = 0; for (const [k, v] of ${JSON.stringify(entries)}) { if (localStorage.getItem(k) === null) { localStorage.setItem(k, v); n++ } } return n })()` }).catch(() => null)
+          if (r && r.value > 0) await call('/goto', { url })
+        }
       } else {
         await call('/goto', { url })
       }
