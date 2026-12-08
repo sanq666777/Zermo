@@ -1,6 +1,7 @@
 import { atom } from 'nanostores'
 
 import type { SidebarProjectTree } from '@/app/chat/sidebar/projects/workspace-groups'
+import type { SessionInfo } from '@/hermes'
 
 // The project tree atom lives in this leaf so store/session-states.ts can
 // read it (a focused tile's session is often older than the paginated recents
@@ -23,4 +24,15 @@ export const $projectTreeByProfile = atom<Readonly<Record<string, SidebarProject
 export function rememberProjectTree(profile: string): void {
   $projectTreeProfile.set(profile)
   $projectTreeByProfile.set({ ...$projectTreeByProfile.get(), [profile]: $projectTree.get() })
+}
+
+/** Every session row currently held in `$projectTree` (previews, shelf, and hydrated lanes). */
+export function allProjectTreeSessions(): SessionInfo[] {
+  return $projectTree
+    .get()
+    .flatMap(project => [
+      ...(project.previewSessions ?? []),
+      ...(project.shelfSessions ?? []),
+      ...project.repos.flatMap(repo => repo.groups.flatMap(group => group.sessions))
+    ])
 }

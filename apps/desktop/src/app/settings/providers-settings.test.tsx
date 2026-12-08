@@ -3,6 +3,7 @@ import { atom } from 'nanostores'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { $shellChoice } from '@/store/shell-variant'
 import type { EnvVarInfo } from '@/types/hermes'
 
 const getEnvVars = vi.fn()
@@ -36,6 +37,12 @@ vi.mock('@/store/onboarding', () => ({
   startManualLocalEndpoint: (reason: null | string) => startManualLocalEndpoint(reason)
 }))
 
+// Local Models has its own pane and store coverage; here it only has to prove the tab reaches it
+// instead of falling back to the API-keys view.
+vi.mock('./local-models-settings', () => ({
+  LocalModelsSettings: () => <div data-testid="local-models-pane" />
+}))
+
 // Load once at module scope so no test's 15s budget pays the heavy transform
 // + import (the first-test timeout flake under CI load).
 const { ProvidersSettings } = await import('./providers-settings')
@@ -62,6 +69,8 @@ function keyVar(patch: Partial<EnvVarInfo> = {}): EnvVarInfo {
 }
 
 beforeEach(() => {
+  // The classic page; the redesign's key list is covered in its own test.
+  $shellChoice.set(false)
   getEnvVars.mockResolvedValue({})
   getCustomEndpoints.mockResolvedValue({ current: { base_url: '', model: '', provider: '' }, endpoints: [] })
   revealEnvVar.mockResolvedValue({ value: 'old-secret' })
@@ -76,6 +85,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  $shellChoice.set(null)
   cleanup()
   vi.restoreAllMocks()
   vi.clearAllMocks()

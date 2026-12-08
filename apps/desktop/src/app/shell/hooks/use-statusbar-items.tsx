@@ -10,25 +10,23 @@ import { toggleTerminalPane } from '@/app/right-sidebar/terminal/reveal-focus'
 import { useApprovalModeStatusbarItem } from '@/app/shell/approval-mode-menu'
 import { ContextMeterDetail, ContextUsagePanel } from '@/app/shell/context-usage-panel'
 import { GatewayMenuPanel } from '@/app/shell/gateway-menu-panel'
-import { useChangeWorkspaceItem } from '@/app/shell/hooks/use-change-workspace'
 import { useCompactConversation } from '@/app/shell/hooks/use-compact-conversation'
 import { useContextBreakdown } from '@/app/shell/hooks/use-context-breakdown'
 import { useFocusedSessionRow } from '@/app/shell/hooks/use-focused-session-row'
 import { usePromptCacheStatusbarItem } from '@/app/shell/prompt-cache-statusbar'
 import { useSystemResourcesStatusbarItem } from '@/app/shell/system-resources-statusbar'
+import { useWorkspaceStatusbarItem } from '@/app/shell/workspace-statusbar-item'
 import { $paneVisible } from '@/components/pane-shell/tree/store'
 import { Badge } from '@/components/ui/badge'
 import { Codicon } from '@/components/ui/codicon'
 import { GlyphSpinner } from '@/components/ui/glyph-spinner'
 import { useI18n } from '@/i18n'
-import { displayPath, pathLeaf } from '@/lib/display-path'
 import { statusBarGatewayHealth } from '@/lib/gateway-health-pill'
 import {
   Activity,
   AlertCircle,
   Clock,
   Command,
-  FolderOpen,
   Globe,
   Hash,
   Layers3,
@@ -45,14 +43,12 @@ import { cn } from '@/lib/utils'
 import { requestGatewayForActiveRoute } from '@/store/active-route-request'
 import type { ApprovalModeRequester } from '@/store/approval-mode'
 import { $backendTransitions, backendTransitionLabel, transitionProfileKey } from '@/store/backend-transition'
-import { copyFilePath, revealFile, shouldOfferLocalReveal } from '@/store/file-actions'
+import { shouldOfferLocalReveal } from '@/store/file-actions'
 import { $freeTierStatus, FREE_TIER_MODEL } from '@/store/free-tier'
 import { openFreeTierSignIn } from '@/store/free-tier-sign-in'
 import { $gateway } from '@/store/gateway'
-import { revealFileInTree } from '@/store/layout'
 import { $onboardingSurfaces } from '@/store/onboarding-presence'
 import { $activeGatewayProfile } from '@/store/profile'
-import { $projectTree, projectNameForCwd } from '@/store/projects'
 import {
   $activeSessionId,
   $busy,
@@ -105,8 +101,9 @@ function freeTierTrialModel(status: FreeTierStatus | null): string | null {
   return status?.available ? status.model || FREE_TIER_MODEL : null
 }
 
-/** Items the redesign retires: Cron, whose Routines live on the rail (its dot is the alert). */
-const RETIRED_IN_REDESIGN = new Set(['cron'])
+/** Items the redesign retires: Cron (its Routines live on the rail, its dot is the alert) and the
+ *  Command Center (its panels moved into Settings ▸ Usage and Settings ▸ System). */
+const RETIRED_IN_REDESIGN = new Set(['cron', 'command-center'])
 
 function withoutRetiredItems(items: readonly StatusbarItem[], redesign: boolean): readonly StatusbarItem[] {
   return redesign ? items.filter(item => !RETIRED_IN_REDESIGN.has(item.id)) : items
@@ -131,7 +128,6 @@ export function useStatusbarItems({
   const { t } = useI18n()
   const copy = t.shell.statusbar
   const freeTierCopy = t.freeTier
-  const fileMenu = t.fileMenu
   const primaryActiveSessionId = useStore($activeSessionId)
   const activeGatewayProfile = useStore($activeGatewayProfile)
   // What the button paints and flips is whether the terminal is ON SCREEN —
@@ -325,16 +321,14 @@ export function useStatusbarItems({
     [botsShowing, changeSessionCwd, focusedProfile]
   )
 
-  // Derive the workspace's project name from the already-cached project tree
-  // (backend truth via projects.*), so the status item labels by project without
-  // a second per-session copy of the same fact. Re-derives whenever the cwd or
-  // the tree changes; null (no named project) falls back to the cwd leaf below.
-  const projectTree = useStore($projectTree)
-  const projectName = useMemo(() => projectNameForCwd(currentCwd), [currentCwd, projectTree])
-
-  const changeWorkspaceItem = useChangeWorkspaceItem(changeSessionCwdForFocus, currentCwd, busy, {
+  const workspaceItem = useWorkspaceStatusbarItem({
+    busy,
+    changeSessionCwd: changeSessionCwdForFocus,
+    currentCwd,
     focusedRowConnectionId,
     focusedRuntimeId,
+    focusedWorkspaceRemote,
+    offerLocalReveal,
     primaryFocused
   })
 
@@ -357,6 +351,7 @@ export function useStatusbarItems({
 
   const { breakdown: contextBreakdown, loading: contextBreakdownLoading } = useContextBreakdown({
     busy,
+    compressions: currentUsage.compressions,
     enabled: !contextItemHidden,
     requestGateway,
     sessionId: activeSessionId
@@ -468,7 +463,7 @@ export function useStatusbarItems({
   const gatewayClassName = inferenceReady
     ? undefined
     : gatewayDegraded
-      ? 'text-amber-600 hover:text-amber-600'
+      ? 'text-ds-warning hover:text-ds-warning'
       : 'text-destructive hover:text-destructive'
 
   const clientVersionItem = useMemo<StatusbarItem>(() => {
@@ -565,53 +560,7 @@ export function useStatusbarItems({
         toggleLabel: copy.toggleFreeTier,
         variant: 'action'
       },
-      {
-        // A bot chat always offers its folder, so one that has none yet can
-        // pick it here instead of the chip being missing.
-        hidden: !currentCwd && !botsShowing,
-        icon: <FolderOpen className="size-3" />,
-        id: 'workspace-cwd',
-        // Prefer the named project; fall back to the cwd leaf. Hover tip uses
-        // the shared display formatter (home → ~) so statusbar and branch bar
-        // agree on how a path looks.
-        label: projectName || (currentCwd ? pathLeaf(currentCwd) : changeWorkspaceItem.label),
-        menuItems: !currentCwd && botsShowing
-          ? [changeWorkspaceItem]
-          : currentCwd
-          ? [
-              changeWorkspaceItem,
-              {
-                id: 'copy-workspace-path',
-                label: fileMenu.copyPath,
-                onSelect: () => void copyFilePath(currentCwd),
-                title: displayPath(currentCwd)
-              },
-              // The OS file manager needs the local filesystem; a remote
-              // backend's workspace is not on this computer (the sidebar
-              // trees already hide reveal the same way), and a row tagged
-              // with another gateway is never local either.
-              ...(focusedWorkspaceRemote || !offerLocalReveal
-                ? []
-                : [
-                    {
-                      id: 'reveal-workspace-finder',
-                      label: fileMenu.revealFileManager,
-                      onSelect: () => void revealFile(currentCwd),
-                      title: displayPath(currentCwd)
-                    }
-                  ]),
-              {
-                id: 'reveal-workspace-sidebar',
-                label: fileMenu.revealInSidebar,
-                onSelect: () => revealFileInTree(currentCwd),
-                title: displayPath(currentCwd)
-              }
-            ]
-          : undefined,
-        title: currentCwd ? displayPath(currentCwd) : undefined,
-        toggleLabel: copy.toggleWorkspace,
-        variant: 'menu'
-      },
+      workspaceItem,
       {
         className: cn(
           agentsOpen && 'bg-accent/55 text-foreground',
@@ -658,18 +607,11 @@ export function useStatusbarItems({
     [
       agentsOpen,
       botsShowing,
-      changeWorkspaceItem,
       commandCenterOpen,
       copy,
-      currentCwd,
-      focusedWorkspaceRemote,
-      freeTierCopy,
-      fileMenu.copyPath,
-      fileMenu.revealFileManager,
-      fileMenu.revealInSidebar,
-      offerLocalReveal,
       trialModel,
       freeTier,
+      freeTierCopy,
       onboardingSurfaces,
       gatewayMenuContent,
       gatewayClassName,
@@ -680,10 +622,10 @@ export function useStatusbarItems({
       inferenceStatus?.reason,
       openAgents,
       showLegacySelectors,
-      projectName,
       subagentsFailed,
       subagentsRunning,
-      toggleCommandCenter
+      toggleCommandCenter,
+      workspaceItem
     ]
   )
 
@@ -753,9 +695,9 @@ export function useStatusbarItems({
         // Window plans only: today's allowance (else the one that binds) at a glance; opens Billing.
         className:
           planUsed >= 0.8
-            ? 'text-red-600 dark:text-red-400'
+            ? 'text-ds-danger'
             : planUsed >= 0.5
-              ? 'text-amber-600 dark:text-amber-400'
+              ? 'text-ds-warning'
               : undefined,
         hidden: true,
         icon: <Activity className="size-3" />,

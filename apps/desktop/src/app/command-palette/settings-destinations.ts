@@ -1,6 +1,16 @@
 import { codiconIcon } from '@/components/ui/codicon'
 import type { Translations } from '@/i18n'
-import { Archive, Globe, type IconComponent, Info, KeyRound, Settings2 } from '@/lib/icons'
+import {
+  Activity,
+  Archive,
+  BarChart3,
+  Globe,
+  type IconComponent,
+  Info,
+  KeyRound,
+  Settings2,
+  SlidersHorizontal
+} from '@/lib/icons'
 
 import { SECTIONS } from '../settings/constants'
 import { redesignSettingsLabels, type RedesignSettingsSection } from '../settings/redesign-navigation'
@@ -11,15 +21,20 @@ type SettingsDestinationKey =
   | 'about'
   | 'archivedChats'
   | 'gateway'
+  | 'keysCustom'
   | 'keysSettings'
   | 'keysTools'
   | 'plugins'
   | 'providerApiKeys'
+  | 'system'
+  | 'usage'
 
 interface SettingsDestination {
   icon: IconComponent
   keywords?: string[]
   key: SettingsDestinationKey
+  /** Redesign-only destination (its page does not exist in classic). */
+  portalOnly?: boolean
   tab: string
 }
 
@@ -47,11 +62,32 @@ const DESTINATIONS: readonly SettingsDestination[] = [
     key: 'keysSettings',
     tab: 'keys&kview=settings'
   },
+  // Search indexes only custom keys already on disk, so the first one needs this row to be found.
+  {
+    icon: SlidersHorizontal,
+    keywords: ['custom', 'env', '.env', 'environment', 'variables', 'secrets', 'keys', 'add key'],
+    key: 'keysCustom',
+    tab: 'keys&kview=custom'
+  },
   {
     icon: Archive,
     keywords: ['history', 'archived', 'chats', 'chats & history'],
     key: 'archivedChats',
     tab: 'sessions'
+  },
+  {
+    icon: BarChart3,
+    keywords: ['command center', 'usage', 'tokens', 'cost', 'analytics', 'models'],
+    key: 'usage',
+    portalOnly: true,
+    tab: 'usage'
+  },
+  {
+    icon: Activity,
+    keywords: ['command center', 'system', 'logs', 'maintenance', 'doctor', 'status', 'troubleshooting', 'health'],
+    key: 'system',
+    portalOnly: true,
+    tab: 'system'
   },
   {
     icon: codiconIcon('extensions'),
@@ -66,7 +102,9 @@ const DESTINATIONS: readonly SettingsDestination[] = [
 const REDESIGN_SECTIONS: Partial<Record<SettingsDestinationKey, RedesignSettingsSection>> = {
   about: 'about',
   archivedChats: 'sessions',
-  gateway: 'gateway'
+  gateway: 'gateway',
+  system: 'system',
+  usage: 'usage'
 }
 
 export interface SettingsDestinationItem {
@@ -112,7 +150,7 @@ export function settingsDestinationItems({
         tab: `config:${section.id}`
       }
     }),
-    ...DESTINATIONS.map(entry => {
+    ...DESTINATIONS.filter(entry => portal || !entry.portalOnly).map(entry => {
       const classic = t.settings.nav[entry.key]
       const redesign = REDESIGN_SECTIONS[entry.key]
 

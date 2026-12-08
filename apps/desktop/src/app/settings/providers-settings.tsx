@@ -1,4 +1,5 @@
 import { useStore } from '@nanostores/react'
+import type { ReactNode } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -10,20 +11,32 @@ import { getCustomEndpoints, saveCustomEndpoint, validateCustomEndpoint } from '
 import { useI18n } from '@/i18n'
 import { ChevronRight, Loader2, Plus, RefreshCw, Save } from '@/lib/icons'
 import { normalize } from '@/lib/text'
+import { cn } from '@/lib/utils'
 import { $localModelsEnabled } from '@/store/local-models-flag'
 import { startManualLocalEndpoint } from '@/store/onboarding'
 import { $settingsRequestProfile } from '@/store/settings-scope'
+import { usePortalShell } from '@/store/shell-variant'
 import { notify, notifyError } from '@/store/notifications'
 import type { CustomEndpoint, CustomEndpointApiMode, EnvVarInfo } from '@/types/hermes'
 
 import { ComboboxInput } from './combobox-input'
-import { isKeyVar, ProviderKeyRows } from './credential-key-ui'
+import { isKeyVar, type KeyRowProps, ProviderKeyRows } from './credential-key-ui'
 import { CustomEndpointsSettings } from './custom-endpoints-settings'
 import { useEnvCredentials } from './env-credentials'
 import { providerGroup, providerMeta, providerPriority } from './helpers'
 import { LocalModelsSettings } from './local-models-settings'
 import { SettingsContent, SettingsSkeleton } from './primitives'
-import { SettingsProfileScope } from './profile-scope'
+import { SettingsProfileScope, useSettingsRequestScope } from './profile-scope'
+import {
+  SettingsAddRow,
+  SettingsCard,
+  SettingsCardSkeleton,
+  SettingsEmptyRow,
+  SettingsGroup,
+  SettingsOverview
+} from './settings-card'
+import { useSettingsPagesCopy } from './settings-pages-copy'
+import { SettingsSubviewTabs } from './settings-subview-tabs'
 import { useDeepLinkHighlight } from './use-deep-link-highlight'
 
 // Sub-views surfaced as a sidebar subnav: the API-key catalog (which also takes
@@ -147,11 +160,17 @@ function NoProviderKeys() {
 // want a raw identifier like "providers-keys-tab" showing as literal text.
 function LocalEndpointRow({ onOpen }: { onOpen: (reason: null | string) => void }) {
   const { t } = useI18n()
+  const redesign = usePortalShell()
   const copy = t.settings.providers.localEndpoint
 
   return (
     <RowButton
-      className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 rounded-[6px] px-3 py-2.5 text-left transition-colors hover:bg-(--ui-control-hover-background)"
+      className={cn(
+        'group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 text-left transition-colors',
+        redesign
+          ? 'portal-row-bleed-hover w-full py-2.5'
+          : 'w-full rounded-[6px] px-3 py-2.5 hover:bg-(--ui-control-hover-background)'
+      )}
       onClick={() => onOpen(null)}
     >
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -422,10 +441,14 @@ function CustomApiKeySection({ profile }: { profile: null | string | undefined }
 export function ProvidersSettings({
   onConfigSaved,
   onMainModelChanged,
+  onViewChange,
+  showViewSwitcher = false,
   view
 }: ProvidersSettingsProps) {
   const { t } = useI18n()
+  const redesign = usePortalShell()
   const scopeProfile = useStore($settingsRequestProfile)
+  const requestScope = useSettingsRequestScope(scopeProfile)
   const { rowProps, vars } = useEnvCredentials(scopeProfile)
   const [openProvider, setOpenProvider] = useState<null | string>(null)
   // Free-text filter for the API-keys view (provider name / env-var key / desc).
@@ -462,8 +485,38 @@ export function ProvidersSettings({
   }
 
   const keyGroups = buildProviderKeyGroups(vars)
+  const viewTabs = redesign && showViewSwitcher ? (
+    <SettingsSubviewTabs
+      label={t.settings.nav.providers}
+      onChange={onViewChange}
+      tabs={[
+        { id: 'keys', label: t.settings.nav.providerApiKeys },
+        { id: 'custom-endpoints', label: t.settings.nav.providerCustomEndpoints },
+        ...($localModelsEnabled.get()
+          ? [{ id: 'local' as const, label: t.settings.nav.providerLocalModels }]
+          : [])
+      ]}
+      value={view}
+    />
+  ) : null
 
-  if (view === 'keys') {
+  if (apiKeysShown && redesign) {
+    return (
+      <RedesignProviderKeys
+        header={viewTabs}
+        keyGroups={keyGroups}
+        onLocalEndpoint={() => startManualLocalEndpoint(null, requestScope)}
+        onQueryChange={setKeyQuery}
+        onToggle={name => setOpenProvider(prev => (prev === name ? null : name))}
+        openProvider={openProvider}
+        profile={scopeProfile}
+        query={keyQuery}
+        rowProps={rowProps}
+      />
+    )
+  }
+
+  if (apiKeysShown) {
     const q = normalize(keyQuery)
 
     const visibleGroups = q
@@ -476,9 +529,10 @@ export function ProvidersSettings({
 
     return (
       <SettingsContent>
+        {viewTabs}
         <SettingsProfileScope className="mb-5" />
         <CustomApiKeySection profile={scopeProfile} />
-        <LocalEndpointRow onOpen={reason => startManualLocalEndpoint(reason, scopeProfile)} />
+        <LocalEndpointRow onOpen={reason => startManualLocalEndpoint(reason, requestScope)} />
         {keyGroups.length > 0 ? (
           <div className="grid gap-3">
             <SearchField
@@ -515,13 +569,122 @@ export function ProvidersSettings({
     )
   }
 
-  if (view === 'local' && $localModelsEnabled.get()) {
-    return <LocalModelsSettings />
+  if (view === 'custom-endpoints') {
+    return (
+      <CustomEndpointsSettings
+        header={viewTabs}
+        onConfigSaved={onConfigSaved}
+        onMainModelChanged={onMainModelChanged}
+      />
+    )
   }
 
-  // Full custom-endpoint controls (provider ID, protocol, model discovery).
-  // An old ?pview=accounts deep link falls back to the API-key page instead.
-  return <CustomEndpointsSettings onConfigSaved={onConfigSaved} onMainModelChanged={onMainModelChanged} />
+  if (view === 'local') {
+    // Strict --local gate: without the launch flag the pane doesn't render
+    // even when local models are configured; a stale ?pview=local deep link
+    // falls through to the custom-endpoint controls below.
+    if ($localModelsEnabled.get()) {
+      return <LocalModelsSettings header={viewTabs} />
+    }
+  }
+
+  // Zero fork: no OAuth accounts view. Anything else (an old ?pview=accounts link) lands on the
+  // full custom-endpoint controls.
+  return (
+    <CustomEndpointsSettings
+      header={viewTabs}
+      onConfigSaved={onConfigSaved}
+      onMainModelChanged={onMainModelChanged}
+    />
+  )
+}
+
+function matchesKeyQuery(group: ProviderKeyGroup, q: string): boolean {
+  const haystack = [group.name, group.description ?? '', group.primary[0], ...group.advanced.map(([k]) => k)]
+
+  return haystack.some(s => s.toLowerCase().includes(q))
+}
+
+interface RedesignProviderKeysProps {
+  header?: ReactNode
+  keyGroups: ProviderKeyGroup[]
+  openProvider: null | string
+  profile: null | string | undefined
+  query: string
+  rowProps: KeyRowProps
+  onLocalEndpoint: () => void
+  onQueryChange: (query: string) => void
+  onToggle: (name: string) => void
+}
+
+/** API keys in the redesign (895:21016): the providers that have a key, as one card ending in
+ *  "+ Add key", which opens the searchable list of every other provider (and the custom endpoint). */
+function RedesignProviderKeys({
+  header,
+  keyGroups,
+  openProvider,
+  profile,
+  query,
+  rowProps,
+  onLocalEndpoint,
+  onQueryChange,
+  onToggle
+}: RedesignProviderKeysProps) {
+  const { t } = useI18n()
+  const pages = useSettingsPagesCopy()
+  const [adding, setAdding] = useState(false)
+  const set = keyGroups.filter(group => group.hasAnySet)
+  const q = normalize(query)
+  const others = keyGroups.filter(group => !group.hasAnySet && (!q || matchesKeyQuery(group, q)))
+  // A deep link (?key=) or search hit on a provider without a key opens the list it lives in.
+  const showOthers = adding || keyGroups.some(group => !group.hasAnySet && group.name === openProvider)
+
+  const rows = (groups: ProviderKeyGroup[]) =>
+    groups.map(group => (
+      <div className="scroll-mt-6" id={providerKeyElementId(group.name)} key={group.name}>
+        <ProviderKeyRows
+          expanded={openProvider === group.name}
+          group={group}
+          onExpand={() => openProvider !== group.name && onToggle(group.name)}
+          onToggle={() => onToggle(group.name)}
+          rowProps={rowProps}
+        />
+      </div>
+    ))
+
+  return (
+    <SettingsContent>
+      {header}
+      <SettingsProfileScope className="mb-5" />
+      {/* Zero fork: relay / custom API keys stay on the redesign page too. */}
+      <CustomApiKeySection profile={profile} />
+      <SettingsOverview>
+        <SettingsCard className="provider-keys-card">
+          {set.length === 0 && <SettingsEmptyRow title={t.settings.providers.noProviderKeys} />}
+          {rows(set)}
+          <SettingsAddRow aria-expanded={showOthers} onClick={() => setAdding(!showOthers)}>
+            {pages.providers.addKey}
+          </SettingsAddRow>
+        </SettingsCard>
+        {showOthers && (
+          <div className="grid gap-3">
+            <SearchField
+              aria-label={t.settings.providers.searchKeys}
+              containerClassName="w-full"
+              escapeClears
+              onChange={onQueryChange}
+              placeholder={t.settings.providers.searchKeys}
+              value={query}
+            />
+            <SettingsCard className="provider-keys-card">
+              <LocalEndpointRow onOpen={onLocalEndpoint} />
+              {others.length > 0 ? rows(others) : <SettingsEmptyRow title={t.settings.providers.noKeysMatch} />}
+            </SettingsCard>
+          </div>
+        )}
+      </SettingsOverview>
+    </SettingsContent>
+  )
 }
 
 interface ProviderKeyGroup {
@@ -535,9 +698,13 @@ interface ProviderKeyGroup {
 }
 
 interface ProvidersSettingsProps {
+  /** The caller already renders the group heading (Agent Settings' Accounts section). */
+  embedded?: boolean
   onClose: () => void
   onConfigSaved?: () => void
   onMainModelChanged?: (provider: string, model: string) => void
   onViewChange: (view: ProviderView) => void
+  /** Standalone redesign page: the visible stand-in for the hidden sidebar's provider sub-nav. */
+  showViewSwitcher?: boolean
   view: ProviderView
 }

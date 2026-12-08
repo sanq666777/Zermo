@@ -1,9 +1,10 @@
-import { act, renderHook } from '@testing-library/react'
+import { act, cleanup, renderHook } from '@testing-library/react'
 import type { WritableAtom } from 'nanostores'
 import { isValidElement, type ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { setApiRequestConnection, setApiRequestProfile } from '@/api/client'
 import { group } from '@/components/pane-shell/tree/model'
 import { $layoutTree, noteActiveTreeGroup } from '@/components/pane-shell/tree/store'
 import { createClientSessionState } from '@/lib/chat-runtime'
@@ -26,7 +27,7 @@ import { $focusedTreePaneId as $focusedTreePaneIdMock } from '@/store/session-fo
 import { $sessionStates, $sessionTiles } from '@/store/session-states'
 import { $statusbarVisible, setStatusbarItemVisible } from '@/store/statusbar-prefs'
 import { $desktopVersion } from '@/store/updates'
-import type { ContextBreakdown, FreeTierStatus, UsageStats } from '@/types/hermes'
+import type { ContextBreakdown, FreeTierStatus, StatusResponse, UsageStats } from '@/types/hermes'
 
 import { useStatusbarItems } from './use-statusbar-items'
 
@@ -89,7 +90,10 @@ function focusPane(storedId: null | string): void {
 
 const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter>{children}</MemoryRouter>
 
-function renderStatusbarItems(changeSessionCwd: (cwd: string, sessionId?: string) => Promise<void> = async () => {}) {
+function renderStatusbarItems(
+  changeSessionCwd: (cwd: string, sessionId?: string) => Promise<void> = async () => {},
+  statusSnapshot: StatusResponse | null = null
+) {
   const { result } = renderHook(
     () =>
       useStatusbarItems({
@@ -105,7 +109,7 @@ function renderStatusbarItems(changeSessionCwd: (cwd: string, sessionId?: string
         openAgents: () => {},
         openCommandCenterSection: () => {},
         requestGateway: async () => undefined as never,
-        statusSnapshot: null,
+        statusSnapshot,
         toggleCommandCenter: () => {}
       }),
     { wrapper }
@@ -125,6 +129,9 @@ function workspaceMenuIds(): string[] {
 }
 
 afterEach(() => {
+  cleanup()
+  setApiRequestConnection(null)
+  setApiRequestProfile(null)
   $connection.set(null)
   $currentCwd.set('')
   $sessionTiles.set([])

@@ -53,6 +53,9 @@ interface ThreadProps {
   onCancel?: () => Promise<void> | void
   onDismissError?: (messageId: string) => void
   onRestoreToMessage?: (messageId: string, target?: RestoreMessageTarget) => Promise<void> | void
+  /** Reload from a failed-turn notice's anchor. The prompt action re-admits the
+   *  turn it closes (prompt + original attachment refs), never a newer one. */
+  onRetryFailedTurn?: (parentId: string | null) => Promise<void> | void
   sessionId?: string | null
   sessionKey?: string | null
   scrollProfile?: string
@@ -85,6 +88,7 @@ export const Thread = memo(function Thread({
   onCancel,
   onDismissError,
   onRestoreToMessage,
+  onRetryFailedTurn,
   sessionId = null,
   scrollProfile,
   sessionKey
@@ -101,6 +105,7 @@ export const Thread = memo(function Thread({
     onCancel = undefined
     onDismissError = undefined
     onRestoreToMessage = undefined
+    onRetryFailedTurn = undefined
   }
 
   const [restoreConfirmTarget, setRestoreConfirmTarget] = useState<
@@ -143,8 +148,8 @@ export const Thread = memo(function Thread({
   // transcript — thousands of renders of a thread that was about to be
   // replaced, all of it before the resume RPC had even been sent. They
   // reach the edit composer through ThreadEditContext instead (see above).
-  const callbacksRef = useRef({ onBranchInNewChat, onCancel, onDismissError, onRestoreToMessage })
-  callbacksRef.current = { onBranchInNewChat, onCancel, onDismissError, onRestoreToMessage }
+  const callbacksRef = useRef({ onBranchInNewChat, onCancel, onDismissError, onRestoreToMessage, onRetryFailedTurn })
+  callbacksRef.current = { onBranchInNewChat, onCancel, onDismissError, onRestoreToMessage, onRetryFailedTurn }
 
   // Only changes identity when one of the three values does, so Thread
   // re-renders for unrelated reasons never re-render the composer.
@@ -154,6 +159,7 @@ export const Thread = memo(function Thread({
   const hasCancel = Boolean(onCancel)
   const hasDismissError = Boolean(onDismissError)
   const hasRestoreToMessage = Boolean(onRestoreToMessage)
+  const hasRetryFailedTurn = Boolean(onRetryFailedTurn)
 
   const messageComponents = useMemo(
     () => ({
@@ -165,7 +171,13 @@ export const Thread = memo(function Thread({
           onDismissError={hasDismissError ? messageId => callbacksRef.current.onDismissError?.(messageId) : undefined}
         />
       ),
-      SystemMessage,
+      SystemMessage: () => (
+        <SystemMessage
+          onRetryFailedTurn={
+            hasRetryFailedTurn ? parentId => callbacksRef.current.onRetryFailedTurn?.(parentId) : undefined
+          }
+        />
+      ),
       UserEditComposer: () => {
         const { cwd: editCwd, gateway: editGateway, sessionId: editSessionId } = useContext(ThreadEditContext)
 
@@ -178,7 +190,7 @@ export const Thread = memo(function Thread({
         />
       )
     }),
-    [hasBranchInNewChat, hasCancel, hasDismissError, hasRestoreToMessage, requestRestoreConfirm]
+    [hasBranchInNewChat, hasCancel, hasDismissError, hasRestoreToMessage, hasRetryFailedTurn, requestRestoreConfirm]
   )
 
   // Core's splash belongs to a fresh draft; a session that exists but has
