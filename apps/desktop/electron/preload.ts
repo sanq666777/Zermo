@@ -468,6 +468,11 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
   closeDirector: () => ipcRenderer.invoke('hermes:director:close'),
   directorStatus: () => ipcRenderer.invoke('hermes:director:status'),
   installDirector: () => ipcRenderer.invoke('hermes:director:install'),
+  // Zermo: Settings → About checks the official repo and runs sync-official.ps1 on Update.
+  zermoOfficial: {
+    check: () => ipcRenderer.invoke('zermo:official:check'),
+    update: () => ipcRenderer.invoke('zermo:official:update')
+  },
   setDisableF12: blocked => ipcRenderer.send('hermes:devtools:disable-f12', blocked),
   setF12ShortcutActive: active => ipcRenderer.send('hermes:f12ShortcutActive', Boolean(active)),
   onF12Shortcut: callback => {

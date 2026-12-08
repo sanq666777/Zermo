@@ -5,6 +5,7 @@ import { VersionHero } from '@/components/update-status'
 import { VersionDetails } from '@/components/version-details'
 import { $desktopVersion, refreshDesktopVersion } from '@/store/updates'
 
+import { OfficialSyncSection } from './official-sync-section'
 import { SettingsContent } from './primitives'
 import { UninstallSection } from './uninstall-section'
 import { useSettingDeepLink } from './use-setting-deep-link'
@@ -44,6 +45,7 @@ function AppUpdatesSettings({ includeUninstall }: AppUpdatesSettingsProps): Reac
       <VersionHero version={version} />
       <div className="mx-auto mt-4 w-full max-w-2xl">
         {version && <VersionDetails version={version} />}
+        <OfficialSyncSection />
         {includeUninstall && <UninstallSection />}
       </div>
     </SettingsContent>

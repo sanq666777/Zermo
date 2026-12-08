@@ -514,6 +514,18 @@ declare global {
         error?: string
       }>
       installDirector?: () => Promise<{ ok: boolean; error?: string }>
+      zermoOfficial?: {
+        check: () => Promise<{
+          ok: boolean
+          available: boolean
+          behind?: number
+          officialSha?: string
+          currentSha?: string
+          checkedAt?: number
+          error?: string
+        }>
+        update: () => Promise<{ ok: boolean; error?: string }>
+      }
       minimizeToTray?: {
         get: () => Promise<{ enabled: boolean; available: boolean }>
         set: (on: boolean) => Promise<{ enabled: boolean; available: boolean }>

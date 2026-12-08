@@ -108,7 +108,10 @@ if (-not (Test-Path (Join-Path $built 'Zermo.exe'))) { Fail "没找到构建结�
 
 # ── 3. 放进 release，种子放进 data\seed ───────────────────────────────────────
 Step '安装到 release'
-Get-Process Zermo -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Release*" } | Stop-Process -Force
+# Everything running out of release (Zermo and its bundled Python backend) holds files open.
+Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -like "$Release\*" } |
+  Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 2
 if (Test-Path $Release) { Remove-Item -LiteralPath $Release -Recurse -Force }
 robocopy $built $Release /E /R:1 /W:1 /NFL /NDL /NP /NJH /NJS | Out-Null
 if ($LASTEXITCODE -ge 8) { Fail "复制到 release 失败（$LASTEXITCODE）" }

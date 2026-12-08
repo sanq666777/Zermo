@@ -387,6 +387,7 @@ import { isMediaCapturePermission } from './media-capture-permission'
 import { createMediaProtocolHandler, MEDIA_PROTOCOL, mediaProtocolDownloadName } from './media-protocol'
 import { fetchLocalMedia } from './media-range'
 import { createDirectorWindow } from './director-window'
+import { registerZermoOfficialSync } from './zermo-official-sync'
 import { createMinimizeToTray } from './minimize-to-tray'
 import {
   createNativeAccessTokenCoordinator,
@@ -11567,6 +11568,12 @@ registerLocalGatewayService({ log: rememberLog, resolveBackend: resolveHermesBac
 const directorWindow = createDirectorWindow({
   hermesHome: HERMES_HOME,
   isQuitting: () => appQuitting,
+  log: rememberLog
+})
+
+registerZermoOfficialSync({
+  releaseDir: path.dirname(process.execPath),
+  resourcesDir: process.resourcesPath,
   log: rememberLog
 })
 

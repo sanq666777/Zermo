@@ -336,27 +336,34 @@ def test_build_window_uses_the_directory_creation_time(monkeypatch):
             time=lambda: created + sm._CREATION_WINDOW_SECONDS + 1))
         (director / "profile.yaml").write_text("display_name: 改过的名字\n", encoding="utf-8")
         assert not sm._profile_within_creation_window(director)
-        denied = cross_profile_denied(director / "SOUL.md", root=home, actor_home=home, actor="default")
-        assert denied and "越权" in denied
     finally:
         shutil.rmtree(home, ignore_errors=True)
 
 
-def test_default_bot_cannot_write_another_profile_after_the_build_window(monkeypatch):
+def test_zero_leads_hermes_and_both_manage_the_bots_they_built():
+    """Zero 在主人之下最高：能改 Hermes 和下级；Hermes 不能改 Zero，但能改下级；下级只能写自己。"""
     home = _home()
     try:
-        import agent.shared_memory as sm
+        zero_home = home / "profiles" / "zero"
+        zero_home.mkdir(parents=True, exist_ok=True)
+        director = home / "profiles" / "director"
 
-        target = home / "profiles" / "director" / "SOUL.md"
-        monkeypatch.setattr(sm, "_profile_within_creation_window", lambda profile: True)
-        assert cross_profile_denied(target, root=home, actor_home=home, actor="default") is None
+        def check(path, actor_home, actor):
+            return cross_profile_denied(path, root=home, actor_home=actor_home, actor=actor)
 
-        monkeypatch.setattr(sm, "_profile_within_creation_window", lambda profile: False)
-        denied = cross_profile_denied(target, root=home, actor_home=home, actor="default")
-        assert denied and "director" in denied and "越权" in denied
-        # Its own home stays writable.
-        own = home / "SOUL.md"
-        assert cross_profile_denied(own, root=home, actor_home=home, actor="default") is None
+        assert check(home / "SOUL.md", zero_home, "zero") is None
+        assert check(home / "memories" / "MEMORY.md", zero_home, "zero") is None
+        assert check(director / "SOUL.md", zero_home, "zero") is None
+        assert check(zero_home / "SOUL.md", zero_home, "zero") is None
+
+        denied = check(zero_home / "SOUL.md", home, "default")
+        assert denied and "越权" in denied and "zero" in denied
+        assert check(director / "SOUL.md", home, "default") is None
+        assert check(home / "SOUL.md", home, "default") is None
+
+        for target in (home / "SOUL.md", zero_home / "SOUL.md"):
+            denied = check(target, director, "director")
+            assert denied and "越权" in denied
     finally:
         shutil.rmtree(home, ignore_errors=True)
 

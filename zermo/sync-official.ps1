@@ -5,6 +5,7 @@
   用法：
     powershell -ExecutionPolicy Bypass -File <根目录>\app\zermo\sync-official.ps1          只合并
     powershell -ExecutionPolicy Bypass -File <根目录>\app\zermo\sync-official.ps1 -Build   合并后直接构建并装好
+    再加 -Relaunch：装好后重新打开 Zermo（设置 → 关于 → 官方更新 里点“更新”就是这样跑的）
 
   步骤（和 CLAUDE.md「同步官方上游」一致）：
     1. 只读拉取官方 main 到 refs/upstream-check/main，不加远程、不推送任何东西。
@@ -19,6 +20,7 @@
 [CmdletBinding()]
 param(
   [switch]$Build,
+  [switch]$Relaunch,
   [switch]$NoPause
 )
 
@@ -126,6 +128,11 @@ if ($Build) {
   Step '构建并安装'
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'setup.ps1') -NoPause
   if ($LASTEXITCODE -ne 0) { Done 4 "合并已完成，但构建失败（$LASTEXITCODE），上面有原因。" 'Red' }
+  if ($Relaunch) {
+    # 从设置里点“更新”时，安装那一步会关掉 Zermo；装好后替主人重新打开。
+    $exe = Join-Path (Split-Path -Parent $App) 'release\Zermo.exe'
+    if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) }
+  }
 }
 
 Done 0 "同步完成：合进 $count 个官方提交。还没推送到 GitHub，推送前先扫一遍敏感信息。"
