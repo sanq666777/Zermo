@@ -108,6 +108,14 @@ _BROWSERS = (
         ("/usr/bin/microsoft-edge", "/usr/bin/microsoft-edge-stable",
          "/opt/microsoft/msedge/microsoft-edge", "/opt/microsoft/msedge/msedge"),
         "microsoft-edge", linux_exec=("microsoft-edge", "microsoft-edge-stable")),
+    # ego lite (Citro Labs) is a Chromium build. Without an entry a default of ``egoliteHTM``
+    # reads as non-Chromium and the real-profile path falls back to a login-less browser.
+    _Browser(
+        "ego", "/Applications/ego lite.app/Contents/MacOS/ego lite",
+        ("Citro Labs", "ego lite"), ("ego.exe",),
+        (("Citro Labs", "ego lite", "Application", "ego.exe"),),
+        ("Citro Labs", "ego lite", "User Data"),
+        (), (), "Citro Labs/ego lite"),
 )
 _BROWSER_BY_KEY = {b.key: b for b in _BROWSERS}
 
@@ -125,7 +133,8 @@ _BROWSER_BY_KEY = {b.key: b for b in _BROWSERS}
 _WINDOWS_PROGID_MAP = (
     ("chromehtml", "chrome"), ("msedgehtm", "edge"),
     ("braveohtml", "brave-origin"),  # Brave Origin stable (brave-core install_static)
-    ("bravehtml", "brave"), ("chromiumhtm", "chromium"))
+    ("bravehtml", "brave"), ("chromiumhtm", "chromium"),
+    ("egolitehtm", "ego"))
 
 # ``ChromeBHTML`` = Beta, ``ChromeDHTML`` = Dev, ``ChromeSSHTML`` = Canary (SxS);
 # ``MSEdge[BDC]HTML`` = Edge channels; Brave Origin Beta=BraveOBHTML, Dev=BraveODHTML,

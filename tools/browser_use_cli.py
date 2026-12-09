@@ -191,7 +191,7 @@ def _base_subprocess_env() -> dict:
     env.pop("PYTHONHOME", None)
     site_dir = _harness_site_dir()
     if site_dir:
-        env["PYTHONPATH"] = site_dir
+        env["PYTHONPATH"] = os.pathsep.join([site_dir, *_hpkg_path_entries(site_dir)])
     else:
         env.pop("PYTHONPATH", None)
     # Profile workers can inherit a version-manager-only PATH; the CLI's shell helpers need /usr/bin.
@@ -245,6 +245,29 @@ def _browser_use_api_key_set() -> bool:
     Profile-scoped so a multiplexed secondary never inherits the default's cloud mode."""
     from agent.secret_scope import get_secret
     return bool(get_secret("BROWSER_USE_API_KEY", ""))
+
+
+def _hpkg_path_entries(site_dir: str) -> list[str]:
+    """Zip archives a bundled Windows install lists in ``_hermes_hpkg.pth`` (cdp_use, openai, ...).
+
+    Those archives reach ``sys.path`` only through ``site.addsitedir()``; ``PYTHONPATH`` adds the
+    site dir as a plain path and never reads its ``.pth`` files, so the relaunched harness could not
+    import ``cdp_use`` and every ``browser_exec`` call failed. Listing them on PYTHONPATH restores
+    the same import surface the parent interpreter has."""
+    pth = Path(site_dir) / "_hermes_hpkg.pth"
+    try:
+        lines = pth.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    entries = []
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith(("#", "import ", "import\t")):
+            continue
+        path = Path(site_dir) / line
+        if path.is_file():
+            entries.append(str(path))
+    return entries
 
 
 def _harness_site_dir() -> Optional[str]:
