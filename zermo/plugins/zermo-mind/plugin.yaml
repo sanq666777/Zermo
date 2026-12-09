@@ -1,0 +1,6 @@
+name: zermo-mind
+version: 0.1.0
+description: "Zermo 的思考层：跨对话接续、还没做完的事、记忆召回、情绪、心光、骨气、交付闸门、睡眠整理。挂在官方记忆提供者和插件 hook 上，不改官方文件。"
+author: Zermo
+hooks:
+  - on_session_end
