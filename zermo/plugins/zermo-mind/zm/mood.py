@@ -1,7 +1,7 @@
 r"""Zero 的双层情绪：底色（跨天）+ 当前会话（70% 权重）+ 疲劳。纯代码写状态，
 auxiliary 模型写 reason；注入只进「现在」那一行。
 
-搬回旧 Zero（D:\ZeroProjects\data-archived-2026-11-28-151846）与 Alma 的做法：
+搬回旧 Zero 与 Alma 的做法：
 - emotion.json：{mood, energy 0-10, valence 0-10, reason: 一句自然语言}
 - emotions/base.md：底色心情（frontmatter + 散文），6 小时衰减
 - emotions/context/<会话>.md：每会话自己的情绪，2 小时衰减
