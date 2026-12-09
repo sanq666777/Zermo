@@ -26,6 +26,7 @@ import math
 import os
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
 from dataclasses import dataclass
@@ -34,6 +35,17 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
+
+# Rebuilds of one memories dir are serialized: two threads writing the same index.db tmp file
+# collide on Windows (WinError 32) and the loser leaves recall empty.
+_DIR_LOCKS: dict[str, threading.RLock] = {}
+_DIR_LOCKS_GUARD = threading.Lock()
+
+
+def _dir_lock(path: Path) -> threading.RLock:
+    key = str(path).lower()
+    with _DIR_LOCKS_GUARD:
+        return _DIR_LOCKS.setdefault(key, threading.RLock())
 
 ENTRY_DELIMITER = "\n§\n"
 META_RE = re.compile(r"\s*<!--\s*mem\b(?P<body>[^>]*)-->\s*$", re.IGNORECASE)
@@ -494,9 +506,10 @@ class MemoryIndex:
         """Rebuild when the files changed (or on demand); False when the index failed."""
         try:
             self.dir.mkdir(parents=True, exist_ok=True)
-            if not force and not self.is_stale():
-                return True
-            self.rebuild()
+            with _dir_lock(self.dir):
+                if not force and not self.is_stale():
+                    return True
+                self.rebuild()
             return True
         except Exception as exc:
             logger.warning("memory index unavailable (%s); recall will be empty until it rebuilds", exc)
@@ -526,7 +539,7 @@ class MemoryIndex:
         files = self._source_files()
         rows = self._collect(files)
         use_stats = self._use_stats()
-        tmp = self.db_path.with_suffix(".db.tmp")
+        tmp = self.db_path.with_suffix(f".db.{os.getpid()}.{threading.get_ident()}.tmp")
         if tmp.exists():
             tmp.unlink()
         conn = sqlite3.connect(str(tmp), timeout=2.0)

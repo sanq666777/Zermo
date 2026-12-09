@@ -32,6 +32,16 @@ _EXAMPLE_REQUEST_WORDS = ("例子", "案例", "先例", "以前怎么", "以前�
 _EXAMPLE_INJECT_MAX_CHARS = 1200
 _RECALL_BUDGET = 1600
 
+# One index.db per memories dir; a rebuild and a recall racing on Windows collide on index.db.tmp.
+_index_locks: dict[str, threading.Lock] = {}
+_index_locks_guard = threading.Lock()
+
+
+def _index_lock(path: Path) -> threading.Lock:
+    key = str(path).lower()
+    with _index_locks_guard:
+        return _index_locks.setdefault(key, threading.Lock())
+
 
 class _SessionState:
     """Per-session scratch the ported modules keep on what they call ``agent``."""
@@ -130,7 +140,8 @@ class ZermoMindProvider(MemoryProvider):
         try:
             from .zm.memory_index import MemoryIndex
 
-            MemoryIndex(mem).ensure()
+            with _index_lock(mem):
+                MemoryIndex(mem).ensure()
         except Exception:
             logger.debug("zermo-mind index ensure failed", exc_info=True)
 
@@ -138,6 +149,23 @@ class ZermoMindProvider(MemoryProvider):
 
     def system_prompt_block(self) -> str:
         parts: list[str] = []
+        try:
+            from .zm.core_rules import CONSTITUTION, PREMISE_CHECK_GUIDANCE
+
+            parts.extend([CONSTITUTION, PREMISE_CHECK_GUIDANCE])
+        except Exception:
+            logger.debug("zermo-mind core rules failed", exc_info=True)
+        notice = self._take_growth_notice()
+        if notice:
+            parts.append(notice)
+        try:
+            from .zm import shared
+
+            block = shared.context_block(self._home)
+            if block:
+                parts.append(block)
+        except Exception:
+            logger.debug("zermo-mind shared block failed", exc_info=True)
         try:
             from .zm import open_work
 
@@ -193,13 +221,14 @@ class ZermoMindProvider(MemoryProvider):
 
             index = MemoryIndex(mem)
             exclude = self._snapshot | state.recalled
-            hits = index.recall(query, exclude=exclude, limit=3, budget_chars=_RECALL_BUDGET)
-            deep = []
-            if not hits and any(word in query for word in _DEEP_TIME_WORDS):
-                deep = search_deep(index.dir, query, limit=3, exclude=exclude)
-            if hits:
-                state.recalled.update(hit.body for hit in hits)
-                index.record_use(hit.rowid for hit in hits)
+            with _index_lock(mem):
+                hits = index.recall(query, exclude=exclude, limit=3, budget_chars=_RECALL_BUDGET)
+                deep = []
+                if not hits and any(word in query for word in _DEEP_TIME_WORDS):
+                    deep = search_deep(index.dir, query, limit=3, exclude=exclude)
+                if hits:
+                    state.recalled.update(hit.body for hit in hits)
+                    index.record_use(hit.rowid for hit in hits)
         except Exception:
             logger.debug("zermo-mind recall failed", exc_info=True)
             return "", 0
@@ -356,21 +385,87 @@ class ZermoMindProvider(MemoryProvider):
             except Exception:
                 logger.debug("open-work session-end review failed", exc_info=True)
 
+    def _take_growth_notice(self) -> str:
+        """A SOUL change from the daily growth pass, shown once so the owner is told what changed."""
+        if self._data is None:
+            return ""
+        path = self._data / "growth_notice.txt"
+        try:
+            text = path.read_text(encoding="utf-8").strip()
+            path.unlink()
+        except OSError:
+            return ""
+        return ("## 你的灵魂刚长了一点\n" + text
+                + "\n在合适的时候用一句话告诉主人你在灵魂里加了什么、为什么；他说不要，就改回去。") if text else ""
+
     # ---------------------------------------------------------------- tools
 
     def get_tool_schemas(self) -> list[dict[str, Any]]:
         from .zm.open_work import TOOL_SCHEMA
+        from .zm import shared
 
-        return [TOOL_SCHEMA]
+        return [TOOL_SCHEMA, _CARD_SCHEMA, _SOUL_SCHEMA, shared.NOTE_SCHEMA]
 
     def handle_tool_call(self, tool_name: str, args: dict[str, Any], **kwargs: Any) -> str:
-        if tool_name != "open_work":
-            return json.dumps({"success": False, "error": f"unknown tool {tool_name}"})
-        from .zm import open_work
+        try:
+            if tool_name == "open_work":
+                from .zm import open_work
 
-        result = open_work.apply(self._data, str(args.get("action") or ""), item_id=str(args.get("id") or ""),
-                                 text=str(args.get("text") or ""), session_id=self._session_id)
-        return json.dumps(result, ensure_ascii=False)
+                result = open_work.apply(self._data, str(args.get("action") or ""), item_id=str(args.get("id") or ""),
+                                         text=str(args.get("text") or ""), session_id=self._session_id)
+            elif tool_name == "growth_card":
+                from .zm.growth_memory import write_card
+
+                fields = {k: args.get(k, "") for k in ("scene", "problem", "anti", "example", "why", "alternative",
+                                                       "switch", "pitfall", "result", "boundary", "domain", "bucket")}
+                result = write_card(str(args.get("example") or ""), str(args.get("old_text") or ""), fields,
+                                    home=self._home)
+            elif tool_name == "soul_growth":
+                from .zm.growth_memory import write_personality
+
+                result = write_personality(str(args.get("content") or ""), home=self._home)
+            elif tool_name == "shared_note":
+                from .zm import shared
+
+                result = shared.add_note(self._home, str(args.get("text") or ""), topic=str(args.get("topic") or ""))
+            else:
+                result = {"success": False, "error": f"unknown tool {tool_name}"}
+        except Exception as exc:
+            logger.warning("zermo-mind tool %s failed: %s", tool_name, exc)
+            result = {"success": False, "error": str(exc)}
+        return json.dumps(result, ensure_ascii=False, default=str)
+
+
+_CARD_SCHEMA = {
+    "name": "growth_card",
+    "description": (
+        "Save a reusable lesson as a card, recalled the next time a similar case comes up. Use it when this "
+        "turn produced a method that worked for a real reason (bucket 'own'), or a mistake / rejected approach "
+        "/ the owner said 'that's wrong' (bucket 'mistakes'). Required: scene, example (the good or wrong "
+        "move), why. When the owner corrected tone, structure, length or phrasing, pass old_text = the wording "
+        "they rejected and example = the wording that replaced it. Skip one-off task narratives."),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "bucket": {"type": "string", "enum": ["own", "mistakes"]},
+            "scene": {"type": "string"}, "example": {"type": "string"}, "why": {"type": "string"},
+            "problem": {"type": "string"}, "anti": {"type": "string"}, "alternative": {"type": "string"},
+            "pitfall": {"type": "string"}, "boundary": {"type": "string"}, "domain": {"type": "string"},
+            "old_text": {"type": "string"},
+        },
+        "required": ["example"],
+    },
+}
+
+_SOUL_SCHEMA = {
+    "name": "soul_growth",
+    "description": (
+        "Propose one line of growth for your SOUL — who you are or how you relate — only when a pattern has "
+        "already settled in memory (it is refused otherwise; single-turn corrections belong in memory or a "
+        "card). At most one per day. A daily pass drops near-duplicates and anything that conflicts with the "
+        "core rules, merges the rest into SOUL.md, and you tell the owner what changed."),
+    "parameters": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]},
+}
 
 
 # ------------------------------------------------------------------ delivery gate hooks
@@ -432,8 +527,40 @@ def _on_transform_llm_output(**kwargs: Any) -> Any:
     return text.rstrip() + "\n\n" + note
 
 
+def _sleep_task(run: Any) -> Optional[str]:
+    """Idle pass for the main agent: DEEP.md sleep consolidation, then the daily SOUL growth merge."""
+    from hermes_constants import get_hermes_home
+
+    home = Path(get_hermes_home())
+    notes: list[str] = []
+    try:
+        from .zm.memory_metabolism import run_sleep
+
+        result = run_sleep(home)
+        result.pop("_plans", None)
+        notes.append(f"sleep: {json.dumps({k: v for k, v in result.items() if isinstance(v, (int, str))}, ensure_ascii=False)[:160]}")
+    except Exception as exc:
+        logger.warning("zermo-mind sleep pass failed: %s", exc)
+    try:
+        from .zm.soul_exam import run_daily_soul_exam
+
+        outcome = run_daily_soul_exam(home)
+        if outcome and outcome.get("merged"):
+            data = home / "zermo-mind"
+            data.mkdir(parents=True, exist_ok=True)
+            (data / "growth_notice.txt").write_text(str(outcome.get("line") or ""), encoding="utf-8")
+            notes.append("soul: merged")
+    except Exception as exc:
+        logger.warning("zermo-mind soul growth pass failed: %s", exc)
+    return "; ".join(notes) or None
+
+
 def register(ctx) -> None:
     ctx.register_memory_provider(ZermoMindProvider())
     ctx.register_hook("post_tool_call", _on_post_tool_call)
     ctx.register_hook("pre_verify", _on_pre_verify)
     ctx.register_hook("transform_llm_output", _on_transform_llm_output)
+    try:
+        ctx.register_idle_task("sleep", _sleep_task, interval_hours=20, min_idle_hours=1.0)
+    except Exception as exc:
+        logger.warning("zermo-mind: idle task not registered: %s", exc)
